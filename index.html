@@ -352,6 +352,8 @@
   .modal .btns{display:flex;flex-direction:column;gap:9px;margin-top:22px}
 
   #result .card{width:520px}
+  #lan-maint .card{width:420px}
+  #lan-maint .card .sm{margin-bottom:0}
   #res-rank{font-size:76px;font-weight:900;line-height:1;
     background:linear-gradient(180deg,#fff,#ffb168);-webkit-background-clip:text;background-clip:text;color:transparent}
   #res-sub{font-size:13px;color:var(--dim);margin-top:4px;letter-spacing:.16em}
@@ -944,6 +946,17 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
     </div>
     <div id="countdown"></div>
     <div id="hint">W/↑ 加速 · S/↓ 刹车 · A D 转向 · 空格 手刹 · Shift 氮气 · R 复位 · Esc 暂停</div>
+  </div>
+
+  <!-- 多人联机维护提示 -->
+  <div id="lan-maint" class="modal hidden">
+    <div class="card">
+      <h3>多人联机</h3>
+      <div class="sm">服务器维护中，多人联机暂不可用</div>
+      <div class="btns">
+        <button class="btn acc" id="btn-maint-ok">知道了</button>
+      </div>
+    </div>
   <!-- 触屏操作 -->
   <div class="mob-ctl st-idle" id="mob-ctl">
     <div class="mob-steer">
@@ -3364,7 +3377,14 @@ function toast(msg) {
 const UI = {
   garageSel: null,
   init() {
-    $$('[data-go]').forEach(b => { b.onclick = () => this.goto(b.dataset.go); });
+    $$('[data-go]').forEach(b => {
+      b.onclick = () => {
+        if (b.dataset.go === 'lan') { this.showLanMaint(); return; }
+        this.goto(b.dataset.go);
+      };
+    });
+    $('#btn-maint-ok').onclick = () => { $('#lan-maint').classList.add('hidden'); };
+    $('#lan-maint').onclick = e => { if (e.target.id === 'lan-maint') $('#lan-maint').classList.add('hidden'); };
     $('#car-action').onclick = () => this.carAction();
     $('#car-tune').onclick = () => this.goto('tuning');
     $('#btn-resume').onclick = () => Game.togglePause();
@@ -3379,6 +3399,12 @@ const UI = {
       if (nx) { $('#result').classList.add('hidden'); Game.start(nx.id); }
     };
     $('#btn-menu').onclick = () => { this.goto('home'); };
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !$('#lan-maint').classList.contains('hidden')) {
+        $('#lan-maint').classList.add('hidden');
+      }
+    });
 
     if (typeof MODE !== 'undefined') {
       // 启动首页：选择手机端 / 电脑端
@@ -3404,6 +3430,10 @@ const UI = {
       if (document.hidden && Game.mode === 'race' && Game.state === 'running' && !Game.paused) Game.togglePause();
     });
   },
+  showLanMaint() {
+    $('#lan-maint').classList.remove('hidden');
+  },
+
   bindSeg(sel, key, cb) {
     const wrap = $(sel);
     $$('button', wrap).forEach(btn => {
@@ -4336,6 +4366,7 @@ const LAN = {
 
   createRoom() {
     if (!this.requireNick()) return;
+    if (typeof UI !== 'undefined' && UI.showLanMaint) { UI.showLanMaint(); return; }
     // 房间号由服务器分配；先连上再等服务端回 room 消息
     this.connect('', 'host');
     UI.goto('lanroom');
@@ -4345,6 +4376,7 @@ const LAN = {
 
   joinRoom() {
     if (!this.requireNick()) return;
+    if (typeof UI !== 'undefined' && UI.showLanMaint) { UI.showLanMaint(); return; }
     const input = $('#lan-join-code');
     const code = (input ? input.value : '').replace(/\s+/g, '').toUpperCase();
     if (!/^[A-Z0-9]{4,8}$/.test(code)) { toast('请输入房间号'); if (input) input.focus(); return; }
