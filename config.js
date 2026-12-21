@@ -7,4 +7,4 @@
              window.RUSH_SERVER = 'wss://rush.example.com';
    - 也可以不改这里，用页面地址临时指定：?server=ws://192.168.1.10:8080
    ============================================================ */
-window.RUSH_SERVER = 'wss://kym8mg1c-express-jifc.apps-2.websson.cloud';
+window.RUSH_SERVER = 'wss://racecarserver.velixir.run';
