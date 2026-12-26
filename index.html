@@ -350,6 +350,12 @@
   .modal .card h3{font-size:26px;font-weight:800;margin-bottom:6px}
   .modal .card .sm{font-size:12px;color:var(--dim);margin-bottom:22px;letter-spacing:.06em}
   .modal .btns{display:flex;flex-direction:column;gap:9px;margin-top:22px}
+  .pause-lan{margin:-4px 0 -16px;padding:10px 13px;border:1px solid var(--line);border-radius:6px;
+    background:rgba(255,255,255,.03);font-size:12px}
+  .pause-lan.hidden{display:none}
+  .pause-lan-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .pause-lan-row #pause-lan-role{font-weight:700;color:var(--accent);letter-spacing:.08em}
+  #pause-lan-note{color:var(--dim);text-align:right}
 
   #result .card{width:520px}
   #res-rank{font-size:76px;font-weight:900;line-height:1;
@@ -970,6 +976,9 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
     <div class="card">
       <h3>已暂停</h3>
       <div class="sm" id="pause-event">-</div>
+      <div class="pause-lan hidden" id="pause-lan">
+        <div class="pause-lan-row"><span id="pause-lan-role">房主</span><span id="pause-lan-note"></span></div>
+      </div>
       <div class="btns">
         <button class="btn acc" id="btn-resume">继续比赛</button>
         <button class="btn" id="btn-restart">重新开始</button>
@@ -2909,11 +2918,15 @@ const Game = {
 
   togglePause() {
     if (this.state === 'finished') return;
+    // 被房主暂停的成员不能私自继续，避免和全员节奏脱节
+    if (typeof LAN !== 'undefined' && LAN.pausedByHost && this.paused) return;
     this.paused = !this.paused;
     $('#pause').classList.toggle('hidden', !this.paused);
     $('#pause-event').textContent = this.level ? this.level.name : '';
     Input.reset();
     if (this.paused) AudioX.silence();
+    if (typeof LAN !== 'undefined' && this.lanMode) LAN.syncPause(this.paused);
+    if (typeof LAN !== 'undefined' && this.lanMode) LAN.renderPause();
   },
 
   respawn() {
@@ -3370,8 +3383,16 @@ const UI = {
     $('#car-action').onclick = () => this.carAction();
     $('#car-tune').onclick = () => this.goto('tuning');
     $('#btn-resume').onclick = () => Game.togglePause();
-    $('#btn-restart').onclick = () => { Game.start(Game.level.id, { lan: !!Game.lanMode, fun: !!Game.funMode }); };
-    $('#btn-quit').onclick = () => { this.goto('home'); };
+    $('#btn-restart').onclick = () => {
+      // 联机赛：房主重开要广播给全员一起重开，不能只重开自己
+      if (Game.lanMode && typeof LAN !== 'undefined' && LAN.active && LAN.role === 'host') { LAN.restartRace(); return; }
+      Game.start(Game.level.id, { lan: !!Game.lanMode, fun: !!Game.funMode });
+    };
+    $('#btn-quit').onclick = () => {
+      // 联机赛：退出即离开房间，回房间界面
+      if (Game.lanMode && typeof LAN !== 'undefined' && LAN.active) { LAN.quitRace(); return; }
+      this.goto('home');
+    };
     $('#btn-again').onclick = () => {
       $('#result').classList.add('hidden');
       Game.start(Game.level.id, { fun: !!Game.funMode });
@@ -4188,6 +4209,9 @@ const LAN = {
   _queue: [],          // 连接建立前要发的消息
   _reconnectTries: 0,
   _status: 'idle',     // idle | connecting | connected | error
+  pausedByHost: false, // 被房主暂停（成员端，不能私自继续）
+  memberPaused: null,  // 房主端：哪个成员暂停中 {id,name}
+  _last: null,         // 上次上报的状态，用于死区去重
 
   /* ---------- 昵称与排行（存档） ---------- */
   nick() { return (SAVE.lan && SAVE.lan.nick) || ''; },
@@ -4371,6 +4395,9 @@ const LAN = {
     this.roomId = '';
     this.acc = 0;
     this._status = 'idle';
+    this.pausedByHost = false;
+    this.memberPaused = null;
+    this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
   },
 
   leave() {
@@ -4419,6 +4446,36 @@ const LAN = {
         if (LAN_MAP_BY_ID[m.map]) {
           Game.start(m.map, { lan: true });
         }
+        break;
+      case 'restart':
+        if (m.id === this.myId) return;
+        if (LAN_MAP_BY_ID[m.map]) {
+          Game.start(m.map, { lan: true });
+        }
+        break;
+      case 'pause': {
+        if (m.id === this.myId) return;
+        if (m.host) {
+          // 房主的暂停指令：成员端自动跟随，标记来源防止私自继续
+          this.onHostPause(!!m.on);
+        } else if (this.role === 'host') {
+          // 成员的暂停上报：只给房主看提示，不强制全员
+          const nm = String(m.name || '成员');
+          if (m.on) { this.memberPaused = { id: m.id, name: nm }; toast(nm + ' 暂停了比赛'); }
+          else if (this.memberPaused && this.memberPaused.id === m.id) this.memberPaused = null;
+          this.renderPause();
+        }
+        break;
+      }
+      case 'raceover':
+        if (Array.isArray(m.order)) toast('全员完赛，最终排名已生成');
+        break;
+      case 'room_gone':
+        this.reset();
+        this.role = '';
+        this.active = false;
+        this.msg('房主已离开，房间已解散');
+        UI.goto('lan');
         break;
       case 'finish': {
         if (m.id === this.myId) return;
@@ -4469,6 +4526,84 @@ const LAN = {
     this.addEntry(map, entry);
     this._sendRaw({ t: 'finish', id: this.myId, map, name: entry.name, time: safe, car: entry.car });
     this._sendRaw({ t: 'board', id: this.myId, board: SAVE.lan.board });
+  },
+
+  /* ---------- 暂停同步（房主/成员） ---------- */
+  // 暂停/继续时调用：房主广播全员节奏，成员只上报给房主看
+  syncPause(on) {
+    if (this.role === 'host') {
+      this._sendRaw({ t: 'pause', id: this.myId, on: on, host: true });
+    } else {
+      this._sendRaw({ t: 'pause', id: this.myId, on: on });
+    }
+  },
+  // 收到房主的暂停指令：成员端直接跟随，不回调 togglePause（避免反向广播）
+  onHostPause(on) {
+    if (Game.state === 'finished') { this.pausedByHost = false; return; }
+    if (on) {
+      if (!Game.paused) {
+        Game.paused = true;
+        $('#pause').classList.remove('hidden');
+        $('#pause-event').textContent = Game.level ? Game.level.name : '';
+        Input.reset();
+        AudioX.silence();
+      }
+      this.pausedByHost = true;
+    } else if (this.pausedByHost) {
+      Game.paused = false;
+      $('#pause').classList.add('hidden');
+      this.pausedByHost = false;
+    }
+    this.renderPause();
+  },
+  // 暂停面板的联机专属区块：角色标识、状态文案、按钮可用性
+  renderPause() {
+    const box = $('#pause-lan');
+    if (!box) return;
+    const lan = this.active && Game.lanMode && Game.mode === 'race' && Game.level;
+    box.classList.toggle('hidden', !lan);
+    if (!lan) return;
+    const host = this.role === 'host';
+    $('#pause-lan-role').textContent = host ? '房主' : '成员';
+    let note;
+    if (host) {
+      note = this.memberPaused ? this.memberPaused.name + ' 暂停中'
+        : (Game.paused ? '已通知全员暂停' : '比赛进行中');
+    } else {
+      note = this.pausedByHost ? '等待房主继续'
+        : (Game.paused ? '已通知房主' : '比赛进行中');
+    }
+    $('#pause-lan-note').textContent = note;
+    const resume = $('#btn-resume'), restart = $('#btn-restart'), quit = $('#btn-quit');
+    if (host) {
+      resume.disabled = false; resume.textContent = '继续比赛';
+      restart.disabled = false; restart.textContent = '重新开始（全员）';
+      quit.textContent = '退出到房间';
+    } else {
+      resume.disabled = this.pausedByHost;
+      resume.textContent = this.pausedByHost ? '等待房主继续' : '继续比赛';
+      restart.disabled = true; restart.textContent = '只有房主能重开';
+      quit.textContent = '退出到房间';
+    }
+  },
+
+  /* ---------- 联机重开 / 退出 ---------- */
+  restartRace() {
+    if (this.role !== 'host') return;
+    const map = Game.level ? Game.level.id : this.mapId;
+    if (!LAN_MAP_BY_ID[map]) return;
+    this._sendRaw({ t: 'restart', id: this.myId, map });
+    Game.start(map, { lan: true });
+  },
+  quitRace() {
+    if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'leave', id: this.myId });
+    this.reset();
+    this.role = '';
+    this.active = false;
+    this.msg('');
+    $('#pause').classList.add('hidden');
+    $('#result').classList.add('hidden');
+    UI.goto('lanroom');
   },
 
   /* ---------- 对手车（网络同步） ---------- */
@@ -4610,7 +4745,13 @@ const LAN = {
 
   sendState() {
     const p = Game.player;
-    if (!p) return;
+    // 只在正式比赛中上传：烧胎、倒计时、暂停、完赛都不发，省掉大量无效包
+    if (!p || Game.state !== 'running' || Game.paused) return;
+    // 死区去重：位置几乎没动、速度没变、圈数进度没变就不发
+    const L = this._last;
+    if (L && Math.abs(p.pos.x - L.x) < 0.5 && Math.abs(p.pos.z - L.z) < 0.5
+      && Math.abs(p.speedKmh - L.v) < 4 && p.lap === L.lap && Math.abs(p.prevT - L.pr) < 0.02) return;
+    L.x = p.pos.x; L.z = p.pos.z; L.v = p.speedKmh; L.lap = p.lap; L.pr = p.prevT;
     this._sendRaw({
       t: 'state', id: this.myId,
       x: +p.pos.x.toFixed(1), y: +p.pos.y.toFixed(1), z: +p.pos.z.toFixed(1),
