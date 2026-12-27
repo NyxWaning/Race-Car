@@ -2878,12 +2878,12 @@ function buildCarMeshFromGLB(carDef, envMap, opts) {
 /* ---------------- 车辆 ---------------- */
 /* 6 辆 glb 车模（CC0，car.json 参数换算）：acc=0-100 秒反推（数字越大越快）、grip 近接 */
 const CARS = [
-  { id: 'skipjack',  name: 'Skipjack',  cls: 'D', price: 0,     top: 230, acc: 4.70, grip: 0.92, color: 0x4488ff, rim: 0xbfc4cc, steer: 2.2, glb: 'skipjack.glb' },
-  { id: 'quickstep', name: 'Quickstep', cls: 'C', price: 2500,  top: 262, acc: 4.26, grip: 0.95, color: 0xff4422, rim: 0xbfc4cc, steer: 1.85, glb: 'quickstep.glb' },
-  { id: 'broadside', name: 'Broadside', cls: 'B', price: 6000,  top: 288, acc: 3.29, grip: 0.84, color: 0xffaa00, rim: 0xbfc4cc, steer: 1.5, glb: 'broadside.glb' },
-  { id: 'windshift', name: 'Windshift', cls: 'A', price: 14000, top: 318, acc: 3.26, grip: 1.16, color: 0x22cc55, rim: 0xbfc4cc, steer: 2.0, glb: 'windshift.glb' },
-  { id: 'longnote',  name: 'Longnote',  cls: 'S', price: 28000, top: 348, acc: 3.02, grip: 1.10, color: 0xcc00ff, rim: 0xbfc4cc, steer: 1.95, glb: 'longnote.glb' },
-  { id: 'bluehour',  name: 'Blue Hour', cls: 'S+', price: 80000, top: 390, acc: 2.39, grip: 1.26, color: 0x00ffff, rim: 0xbfc4cc, steer: 1.8, glb: 'bluehour.glb' },
+  { id: 'skipjack',  name: 'Brantley[Estoura-GT]',  cls: 'D', price: 0,     top: 230, acc: 4.70, grip: 0.92, color: 0x4488ff, rim: 0xbfc4cc, steer: 2.2, glb: 'skipjack.glb' },
+  { id: 'quickstep', name: 'Kestrel[TCR]', cls: 'C', price: 2500,  top: 262, acc: 4.26, grip: 0.95, color: 0xff4422, rim: 0xbfc4cc, steer: 1.85, glb: 'quickstep.glb' },
+  { id: 'broadside', name: 'AurCorse[GT3]', cls: 'B', price: 6000,  top: 288, acc: 3.29, grip: 0.84, color: 0xffaa00, rim: 0xbfc4cc, steer: 1.5, glb: 'broadside.glb' },
+  { id: 'windshift', name: 'Corvina[500B]', cls: 'A', price: 14000, top: 318, acc: 3.26, grip: 1.16, color: 0x22cc55, rim: 0xbfc4cc, steer: 2.0, glb: 'windshift.glb' },
+  { id: 'longnote',  name: 'Vindur[S1]',  cls: 'S', price: 28000, top: 348, acc: 3.02, grip: 1.10, color: 0xcc00ff, rim: 0xbfc4cc, steer: 1.95, glb: 'longnote.glb' },
+  { id: 'bluehour',  name: 'Valkyrie[V12-Strada]', cls: 'S+', price: 80000, top: 390, acc: 2.39, grip: 1.26, color: 0x00ffff, rim: 0xbfc4cc, steer: 1.8, glb: 'bluehour.glb' },
 ];
 const CAR_BY_ID = {};
 CARS.forEach((c, i) => { c.index = i; CAR_BY_ID[c.id] = c; });
