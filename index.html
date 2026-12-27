@@ -1019,8 +1019,14 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
 </script>
 <script>
 /* ============================================================
-   极速狂飙 ASPHALT RUSH — 单文件街机竞速
+   极速狂飙 ASPHALT RUSH — main.js
+   main 模块：入口 / 核心 / 全局状态
+   拼接顺序：第 1 个文件
+   包含：工具函数、关卡数据、存档、音频、渲染器、输入、相机、Game 主控、娱乐赛 Fun
+   （car.js / physics.js / assets.js / ui.js / network.js 在其后拼接，全局作用域共享）
    ============================================================ */
+
+/* ---------------- 工具函数（原 01_core.js） ---------------- */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -1048,33 +1054,7 @@ function ordinal(n) {
   return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th';
 }
 
-/* ---------------- 车辆 ---------------- */
-const CARS = [
-  { id: 'hatch',  name: '街巷小钢炮', cls: 'D', price: 0,      top: 178, acc: 4.4, grip: 0.94, color: 0xe0452c, rim: 0xc8ccd2, body: 'hatch' },
-  { id: 'coupe',  name: '双门小跑',   cls: 'C', price: 9000,   top: 205, acc: 3.7, grip: 1.04, color: 0x2b7bd6, rim: 0xd6dade, body: 'coupe' },
-  { id: 'muscle', name: '蛮牛肌肉车', cls: 'C', price: 16000,  top: 222, acc: 3.3, grip: 0.99, color: 0xf0c419, rim: 0x8d949d, body: 'muscle' },
-  { id: 'rally',  name: '砾石拉力',   cls: 'B', price: 27000,  top: 212, acc: 3.1, grip: 1.24, color: 0x3ecf8e, rim: 0xb6bcc4, body: 'rally' },
-  { id: 'sport',  name: '中置跑车',   cls: 'B', price: 44000,  top: 248, acc: 2.9, grip: 1.19, color: 0xf25d9c, rim: 0x2a2d33, body: 'sport' },
-  { id: 'super',  name: '风刃超跑',   cls: 'A', price: 82000,  top: 288, acc: 2.6, grip: 1.28, color: 0x9b5cff, rim: 0x2a2d33, body: 'super' },
-  { id: 'hyper',  name: '极昼 Hyper', cls: 'A', price: 148000, top: 318, acc: 2.35, grip: 1.33, color: 0x18e0e0, rim: 0x1c1f24, body: 'hyper' },
-  { id: 'proto',  name: 'X-1 原型',   cls: 'S', price: 260000, top: 352, acc: 2.1, grip: 1.41, color: 0xf5f7fa, rim: 0x1c1f24, body: 'proto' },
-];
-const CAR_BY_ID = {};
-CARS.forEach((c, i) => { c.index = i; CAR_BY_ID[c.id] = c; });
-
-/* ---------------- 改装 ---------------- */
-const UPGRADES = [
-  { id: 'engine', name: '发动机', icon: '⚙', desc: '提升极速与后段加速' },
-  { id: 'turbo',  name: '涡轮增压', icon: '🌀', desc: '大幅提升起步与中段加速' },
-  { id: 'tires',  name: '高性能轮胎', icon: '◉', desc: '提高抓地力，过弯更快' },
-  { id: 'susp',   name: '悬挂系统', icon: '⌁', desc: '高速稳定与转向响应' },
-  { id: 'nos',    name: '氮气系统', icon: '⚡', desc: '增加氮气储量与推力' },
-  { id: 'gear',   name: '变速箱', icon: '⛭', desc: '缩短换挡间隔，提升极速' },
-];
-const MAX_LEVEL = 5;
-const tuneCost = (car, lvl) => Math.round((900 + car.price * 0.024) * (1 + lvl * 0.85));
-
-/* ---------------- 赛事 ---------------- */
+/* ---------------- 赛事（原 01_core.js） ---------------- */
 const LEVELS = [
   { id: 'l1', name: '黄昏环道',  sub: '滨海工业区', theme: 'sunset',  laps: 2, rivals: 3, diff: 0.88, seed: 11,
     rx: 172, rz: 126, wob: 0.14, hill: 2.0, width: 16, reward: 3200, unlock: null },
@@ -1092,26 +1072,11 @@ const LEVELS = [
 const LEVEL_BY_ID = {};
 LEVELS.forEach(l => { LEVEL_BY_ID[l.id] = l; });
 
-const THEMES = {
-  sunset: { sky: [0x1d2a52, 0xff8a4c], fog: 0xe08a5a, fogD: 0.0016, grass: 0x51603a, road: 0x2b2c31,
-    sun: [0xffb070, 1.6], amb: [0x8fa0c8, 0.55], sunPos: [-0.55, 0.24, -1], night: false, accent: '#ff8a4c' },
-  night:  { sky: [0x03040d, 0x16203c], fog: 0x0a1020, fogD: 0.0026, grass: 0x1b2a2a, road: 0x232529,
-    sun: [0x8fa6ff, 0.55], amb: [0x2a3a66, 0.5], sunPos: [0.3, 0.5, 0.4], night: true, accent: '#48a0ff' },
-  coast:  { sky: [0x2f7fd0, 0xcfeaff], fog: 0xb9dcf0, fogD: 0.0011, grass: 0x6a7f4a, road: 0x2e3036,
-    sun: [0xfff2d8, 2.0], amb: [0x9fc4e8, 0.6], sunPos: [0.5, 0.62, 0.2], night: false, accent: '#39c8ff' },
-  city:   { sky: [0x06060f, 0x241a3c], fog: 0x120e22, fogD: 0.0022, grass: 0x1a1a26, road: 0x222429,
-    sun: [0xb9a6ff, 0.6], amb: [0x302a58, 0.55], sunPos: [-0.4, 0.42, 0.5], night: true, accent: '#b46bff' },
-  desert: { sky: [0x3f7fb8, 0xf2d9ae], fog: 0xe2c79b, fogD: 0.0013, grass: 0xa88a5c, road: 0x35322e,
-    sun: [0xfff0cd, 2.2], amb: [0xd8c8a8, 0.6], sunPos: [0.35, 0.75, 0.1], night: false, accent: '#ffb84d' },
-  dawn:   { sky: [0x1b1838, 0xffa9b8], fog: 0xd79aa8, fogD: 0.0016, grass: 0x4a5240, road: 0x2a2b30,
-    sun: [0xffc8b0, 1.7], amb: [0x8f8fc0, 0.58], sunPos: [-0.2, 0.3, -0.9], night: false, accent: '#ff7b9c' },
-};
-
-/* ---------------- 存档 ---------------- */
+/* ---------------- 存档（原 01_core.js） ---------------- */
 const SAVE_KEY = 'asphalt-rush-save-v1';
 function blankSave() {
   return {
-    coins: 6000, cars: ['hatch'], current: 'hatch', upgrades: {},
+    coins: 6000, cars: ['skipjack'], current: 'skipjack', upgrades: {},
     records: {}, unlocked: ['l1'],
     settings: { invert: 0, quality: 2, audio: 1, sens: 1 },
     stats: { races: 0, wins: 0, dist: 0, topSpeed: 0 },
@@ -1130,7 +1095,10 @@ function loadSave() {
     // 默认值必须来自 blankSave，否则新增设置项对老存档不生效
     out.settings = Object.assign(defSettings, s.settings || {});
     out.stats = Object.assign(defStats, s.stats || {});
-    if (!Array.isArray(out.cars) || !out.cars.length) out.cars = ['hatch'];
+    if (!Array.isArray(out.cars) || !out.cars.length) out.cars = ['skipjack'];
+    // 旧版存档：车 id 已不存在（已换成 glb 车）→ 清掉无效 id，保证至少有一辆可用的
+    out.cars = out.cars.filter(id => CAR_BY_ID[id]);
+    if (!out.cars.length) out.cars = ['skipjack'];
     if (!CAR_BY_ID[out.current]) out.current = out.cars[0];
     out.upgrades = out.upgrades || {};
     out.records = out.records || {};
@@ -1140,9 +1108,10 @@ function loadSave() {
     if (!out.fun.best || typeof out.fun.best !== 'object') out.fun.best = {};
     out.unlocked = Array.isArray(out.unlocked) && out.unlocked.length ? out.unlocked : ['l1'];
     return out;
-  } catch (e) { return base; }
+  } catch (e) { return blankSave(); }
 }
-let SAVE = loadSave();
+// SAVE 在 car.js 定义完 CAR_BY_ID 后才能读存档（里面要校验车 id），延时到 car.js 末尾赋值
+let SAVE = null;
 let persistTimer = 0;
 function persist(now) {
   if (now) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(SAVE)); } catch (e) {} return; }
@@ -1154,37 +1123,7 @@ function upOf(carId) {
   return SAVE.upgrades[carId];
 }
 
-/* 车辆性能：u 为改装等级，全 0 即原厂 */
-function makePerf(car, u) {
-  const top = car.top * (1 + u.engine * 0.042 + u.gear * 0.016 + u.turbo * 0.013);
-  const acc = car.acc * (1 - u.engine * 0.032 - u.turbo * 0.048 - u.gear * 0.018);
-  const grip = car.grip * (1 + u.tires * 0.028 + u.susp * 0.018);
-  const nosCap = 1 + u.nos * 0.10;
-  return {
-    car, up: u,
-    topSpeed: top,           // km/h
-    accel100: acc,           // 秒
-    grip,
-    nosCap,
-    brake: 22 + car.index * 1.6 + u.tires * 0.6,
-    // 直观展示用 0-100 分值
-    sSpeed: clamp((top - 150) / 230, 0, 1),
-    sAccel: clamp((5.2 - acc) / 3.6, 0, 1),
-    sGrip: clamp((grip - 0.8) / 0.7, 0, 1),
-    sNos: clamp((nosCap - 1) / 0.6, 0, 1),
-  };
-}
-const STOCK_UP = { engine: 0, turbo: 0, tires: 0, susp: 0, nos: 0, gear: 0 };
-/* 车辆最终性能（含改装） */
-function perfOf(carId) {
-  return makePerf(CAR_BY_ID[carId], upOf(carId));
-}
-/* AI 对手用原厂性能：不读玩家改装，避免玩家升级后被同款 AI 暗中变强 */
-function stockPerfOf(carId) {
-  return makePerf(CAR_BY_ID[carId], STOCK_UP);
-}
-
-/* ---------------- 音频 ---------------- */
+/* ---------------- 音频（原 01_core.js） ---------------- */
 const AudioX = {
   ctx: null, master: null, ready: false,
   osc1: null, osc2: null, engGain: null, engFilter: null,
@@ -1285,15 +1224,14 @@ const AudioX = {
   },
   silence() { if (this.ready) this.update(0, 0, 0, 0, 0, false); },
 };
-/* ============================================================
-   世界构建：渲染器 / 程序化纹理 / 赛道 / 地形 / 环境 / 车辆模型
-   ============================================================ */
+
+/* ---------------- 渲染器（原 02_world.js 开头） ---------------- */
 const canvasEl = $('#gl');
 let renderer, QUALITY = 2;
 try {
   renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, powerPreference: 'high-performance', stencil: false });
 } catch (e) {
-  document.body.innerHTML = '<div style="color:#fff;font:16px sans-serif;padding:40px">你的浏览器不支持 WebGL，无法运行本游戏。</div>';
+  document.body.innerHTML = '<div style=\"color:#fff;font:16px sans-serif;padding:40px\">你的浏览器不支持 WebGL，无法运行本游戏。</div>';
   throw e;
 }
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -1309,17 +1247,695 @@ function applyQuality(q) {
   renderer.setPixelRatio(Math.min(dpr, cap));
   renderer.shadowMap.enabled = q >= 1;
   renderer.shadowMap.needsUpdate = true;
+  if (typeof PostFX !== 'undefined' && PostFX.matBright) {
+    PostFX.enabled = q >= 1;                       // 低画质关后处理，保帧率
+    PostFX.bloomStrength = q >= 2 ? 0.55 : 0.45;
+    PostFX.threshold = 0.62;
+    PostFX.resize();
+  }
   onResize();
 }
 function onResize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
+  if (typeof PostFX !== 'undefined' && PostFX.matBright) PostFX.resize();
   if (typeof CameraRig !== 'undefined' && CameraRig.camera) {
     CameraRig.camera.aspect = w / h;
     CameraRig.camera.updateProjectionMatrix();
   }
 }
+
+/* 统一渲染入口：开了后处理走后处理，否则直出 */
+function renderScene(scene, camera) {
+  if (typeof PostFX !== 'undefined' && PostFX.enabled && PostFX.matBright) PostFX.render(scene, camera);
+  else renderer.render(scene, camera);
+}
 window.addEventListener('resize', onResize);
+
+/* ---------------- 输入（原 03_race.js） ---------------- */
+const Input = {
+  keys: Object.create(null),
+  steer: 0, steerT: 0, throttle: 0, brake: 0, handbrake: false, nitro: false,
+  onKey: null,
+  init() {
+    window.addEventListener('keydown', e => {
+      const k = e.key.toLowerCase();
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+      if (!this.keys[k] && this.onKey) this.onKey(k);
+      this.keys[k] = true;
+    });
+    window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
+    window.addEventListener('blur', () => { this.keys = Object.create(null); });
+  },
+  update(dt) {
+    const k = this.keys;
+    const L = k['a'] || k['arrowleft'] ? 1 : 0;
+    const R = k['d'] || k['arrowright'] ? 1 : 0;
+    // steer 正值对应屏幕上向左打方向（与 heading 增量同向）
+    const dir = SAVE.settings.invert ? -1 : 1;
+    this.steerT = (L - R) * dir;
+    const sens = SAVE.settings.sens || 1;
+    // 回中比打方向更快，键盘松手后车头不继续拖尾
+    this.steer = damp(this.steer, this.steerT, (this.steerT === 0 ? 18 : 13) * sens, dt);
+    this.throttle = k['w'] || k['arrowup'] ? 1 : 0;
+    this.brake = k['s'] || k['arrowdown'] ? 1 : 0;
+    this.handbrake = !!(k[' ']);
+    this.nitro = !!(k['shift']);
+  },
+  reset() { this.steer = 0; this.steerT = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.nitro = false; },
+};
+
+/* ---------------- 相机（原 03_race.js） ---------------- */
+/* 第三人称相机可调参数（手机端会调窄、调近） */
+const CAM = {
+  fov: 60, fovSpeed: 13, fovBoost: 5,
+  back: 7.4, backSpeed: 1.5, backBoost: 0.9,
+  height: 3.05, heightSpeed: 0.45,
+  look: 7, lookSpeed: 12, lookY: 1.35,
+  resetBack: 8, resetHeight: 3.2,
+};
+
+/* 手刹漂移：hbSteer = 手刹时的转向倍率（漂移最大幅度），hbGrip = 手刹时的横向抓地系数，
+   hbRamp = 倍率/抓地从普通到漂移状态的过渡速度（越大越骤），
+   hbTopBase = 车速 210 km/h 以上立即多给的漂移倍率，hbTopGain = 210→300 km/h 区间继续渐增的部分 */
+const DRIVE = { hbSteer: 1.42, hbGrip: 0.8, hbRamp: 40, hbTopBase: 0.06, hbTopGain: 0.10 };
+
+const CameraRig = {
+  camera: new THREE.PerspectiveCamera(62, 1, 0.4, 2400),
+  lookAt: new THREE.Vector3(),
+  shake: 0,
+  init() {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+  },
+  reset(car) {
+    const f = car.forward();
+    this.camera.position.copy(car.pos).addScaledVector(f, -CAM.resetBack).add(new THREE.Vector3(0, CAM.resetHeight, 0));
+    this.lookAt.copy(car.pos);
+  },
+  update(dt, car, speed01, boosting) {
+    const f = car.forward();
+    const cam = this.camera;
+    this.shake = Math.max(0, this.shake - dt * 3.2);
+    const back = CAM.back + speed01 * CAM.backSpeed + (boosting ? CAM.backBoost : 0);
+    const height = CAM.height + speed01 * CAM.heightSpeed;
+    const target = car.pos.clone().addScaledVector(f, -back).add(new THREE.Vector3(0, height, 0));
+    // 上坡时抬高相机避免穿地
+    const groundAhead = car.pos.y;
+    target.y = Math.max(target.y, groundAhead + 1.4);
+    cam.position.lerp(target, 1 - Math.exp(-7.5 * dt));
+    const look = car.pos.clone().addScaledVector(f, CAM.look + speed01 * CAM.lookSpeed).add(new THREE.Vector3(0, CAM.lookY, 0));
+    this.lookAt.lerp(look, 1 - Math.exp(-9 * dt));
+    cam.up.set(0, 1, 0);
+    cam.lookAt(this.lookAt);
+    const fov = CAM.fov + speed01 * CAM.fovSpeed + (boosting ? CAM.fovBoost : 0);
+    cam.fov = damp(cam.fov, fov, 4, dt);
+    if (this.shake > 0.001) {
+      const s = this.shake;
+      cam.position.x += (Math.random() - 0.5) * s * 0.9;
+      cam.position.y += (Math.random() - 0.5) * s * 0.6;
+      cam.rotateZ((Math.random() - 0.5) * s * 0.04);
+    }
+    cam.updateProjectionMatrix();
+  },
+};
+
+/* ---------------- 比赛管理 / 主循环（原 04_game.js） ---------------- */
+function flashScreen(strength, color) {
+  const el = $('#flash');
+  el.style.background = color || '#fff';
+  el.style.transition = 'none';
+  el.style.opacity = strength;
+  requestAnimationFrame(() => {
+    el.style.transition = 'opacity .5s ease-out';
+    el.style.opacity = 0;
+  });
+}
+
+const Game = {
+  mode: 'menu',
+  world: null,
+  player: null,
+  rivals: [],
+  all: [],
+  state: 'idle',
+  level: null,
+  time: 0,
+  countdown: 0,
+  cdShown: -1,
+  pos: 1,
+  finishInfo: null,
+  last: 0,
+  acc: 0,
+  frame: 0,
+  paused: false,
+  hudDirty: true,
+  els: {},
+
+  init() {
+    this.els = {
+      hud: $('#hud'), lap: $('#hud-lap'), pos: $('#hud-pos'), time: $('#hud-time'),
+      best: $('#hud-best'), event: $('#hud-event'), nos: $('#nos-fill'),
+      speedo: $('#speedo'), minimap: $('#minimap'), cd: $('#countdown'),
+      wrongway: $('#wrongway'), hint: $('#hint'),
+      burn: $('#burnout'), burnFill: $('#burn-fill'), burnState: $('#burn-state'),
+    };
+    this.speedoCtx = this.els.speedo.getContext('2d');
+    this.miniCtx = this.els.minimap.getContext('2d');
+    CameraRig.init();
+    Input.init();
+    Input.onKey = (k) => {
+      if (k === 'escape') {
+        if (this.mode === 'race' && this.state !== 'finished') this.togglePause();
+        else if (this.paused) this.togglePause();
+      }
+      if (this.mode !== 'race' || this.state === 'finished' || this.paused) return;
+      if (k === 'r' && this.player && this.state === 'running') this.respawn();
+    };
+    requestAnimationFrame(t => this.loop(t));
+  },
+
+  /* ---------- 关卡 ---------- */
+  start(levelId, opts) {
+    const lv = LEVEL_BY_ID[levelId];
+    if (!lv) return;
+    const lan = !!(opts && opts.lan);
+    const fun = !!(opts && opts.fun);
+    AudioX.init();
+    this.teardown();
+    this.level = lv;
+    this.lanMode = lan;
+    this.funMode = fun;
+    if (fun) Fun.checkDay();
+    const world = new World(lv);
+    this.world = world;
+    DriftFX.init(world);
+
+    const perf = perfOf(SAVE.current);
+    const def = CAR_BY_ID[SAVE.current];
+    const mesh = buildCarMesh(def, world.envMap, { night: world.theme.night });
+    world.scene.add(mesh);
+    const player = new CarEntity(world, def, perf, mesh);
+    player.nos = 1;
+    this.player = player;
+    // 发车：单人赛玩家最后一位；多人赛按入房顺序从后往前排
+    const total = lan ? Math.max(1, LAN.players.length) : lv.rivals + 1;
+    const slots = [];
+    for (let i = 0; i < total; i++) {
+      const row = Math.floor(i / 2), col = i % 2;
+      slots.push({ t: 1 - (row + 1) * 0.0055, lane: col === 0 ? -3.3 : 3.3 });
+    }
+    const pSlot = slots[lan ? clamp(total - 1 - Math.max(0, LAN.myIndex()), 0, total - 1) : slots.length - 1];
+    player.placeAt(pSlot.t, pSlot.lane);
+    player.lap = 0;
+
+    // 对手
+    this.rivals = [];
+    if (lan) {
+      LAN.spawnGhosts(world, slots);
+      this.all = [player].concat(LAN.ghosts);
+    } else {
+      const pool = CARS.filter(c => c.id !== SAVE.current);
+      const base = 150 + lv.diff * 62;
+      for (let i = 0; i < lv.rivals; i++) {
+        const cd = pool[(i * 3 + lv.seed) % pool.length];
+        const rPerf = stockPerfOf(cd.id);
+        const r = new Rival(world, cd, rPerf, {
+          t: slots[i].t, lane: slots[i].lane,
+          maxSpeed: (base * (0.94 + i * 0.025) + rPerf.topSpeed * 0.10) / 3.6,
+        });
+        r.lap = 0;
+        this.rivals.push(r);
+      }
+      this.all = [player, ...this.rivals];
+      for (const r of this.rivals) r.mesh.userData.wheels.forEach(w => { w.rotation.x = 0; });
+      GhostFX.init(world, this.rivals);
+    }
+
+    this.mode = 'race';
+    this.state = 'burnout';
+    this.burnT = 2.8;
+    this.countdown = 3.6;
+    this.cdShown = -1;
+    player.burn = 0;
+    player.launch = '';
+    player.stallTimer = 0;
+    player.launchTimer = 0;
+    this.time = 0;
+    this.pos = total;
+    this.lapSeen = 0;
+    this.lapStart = 0;
+    this.bestLap = null;
+    this.finishInfo = null;
+    this.paused = false;
+    this.frame = 0;
+
+    CameraRig.reset(player);
+    MiniMap.build(world);
+    UI.hideAllScreens();   // 内部会关 HUD，必须排在 showHud(true) 之前
+    this.showHud(true);
+    this.els.event.textContent = lan ? '多人联机 · ' + lv.name : fun ? '娱乐计时 · ' + lv.name : lv.name;
+    const bestRun = lan ? LAN.bestOf(lv.id)
+      : fun ? (Fun.best(lv.id) || {}).run
+        : (SAVE.records[lv.id] || null);
+    this.els.best.textContent = '最佳 ' + fmtTime(bestRun);
+    this.els.hint.style.opacity = 1;
+    setTimeout(() => { this.els.hint.style.opacity = 0; }, 7000);
+    $('#pause').classList.add('hidden');
+    $('#result').classList.add('hidden');
+    this.els.cd.className = '';
+    this.els.cd.textContent = '';
+    this.els.burn.classList.add('on');
+    this.els.burnFill.style.width = '0%';
+    this.els.burnState.textContent = MODE.isMobile() ? '按住油门烧胎' : '按住 W 烧胎';
+    this.els.burnState.className = 'bt-state';
+  },
+
+  teardown() {
+    DriftFX.dispose();
+    GhostFX.dispose();
+    if (typeof LAN !== 'undefined') LAN.clearGhosts();
+    if (this.world) {
+      // 移除车辆网格
+      if (this.player) this.world.scene.remove(this.player.mesh);
+      this.rivals.forEach(r => this.world.scene.remove(r.mesh));
+      this.world.dispose();
+      this.world = null;
+    }
+    this.player = null;
+    this.rivals = [];
+    this.all = [];
+    this.state = 'idle';
+    AudioX.silence();
+  },
+
+  showHud(on) {
+    this.els.hud.classList.toggle('on', on);
+    $('#topbar').classList.toggle('hidden', on);
+  },
+
+  togglePause() {
+    if (this.state === 'finished') return;
+    // 被房主暂停的成员不能私自继续，避免和全员节奏脱节
+    if (typeof LAN !== 'undefined' && LAN.pausedByHost && this.paused) return;
+    this.paused = !this.paused;
+    $('#pause').classList.toggle('hidden', !this.paused);
+    $('#pause-event').textContent = this.level ? this.level.name : '';
+    Input.reset();
+    if (this.paused) AudioX.silence();
+    if (typeof LAN !== 'undefined' && this.lanMode) LAN.syncPause(this.paused);
+    if (typeof LAN !== 'undefined' && this.lanMode) LAN.renderPause();
+  },
+
+  respawn() {
+    const p = this.player;
+    const near = this.world.track.nearest(p.pos.x, p.pos.z, p.trackHint);
+    const s = near.sm;
+    p.pos.set(s.p.x, s.p.y + 0.2, s.p.z);
+    p.vel.set(0, 0, 0);
+    p.heading = Math.atan2(s.t.x, s.t.z);
+    p.nos = Math.max(p.nos, 0.4);
+    CameraRig.reset(p);
+    toast('已复位');
+  },
+
+  /* ---------- 赛前烧胎 ---------- */
+  updateBurnout(dt) {
+    const p = this.player;
+    this.burnT -= dt;
+    const gas = Input.throttle > 0;
+    p.burn = gas ? Math.min(1, p.burn + 0.44 * dt) : Math.max(0, p.burn - 0.06 * dt);
+
+    // 后轮空转 + 车体抖动
+    const wheels = p.mesh.userData.wheels;
+    if (wheels) for (const wh of wheels) if (!wh.userData.front) wh.rotation.x += (gas ? 30 : 8) * dt;
+    const shake = gas ? 0.004 + p.burn * 0.012 : 0.002;
+    p.mesh.rotation.z = Math.sin(performance.now() * 0.05) * shake;
+    p.mesh.rotation.x = Math.sin(performance.now() * 0.037) * shake * 0.5;
+    DriftFX.update(dt, p, gas ? 0.26 + p.burn * 0.62 : 0);
+    CameraRig.update(dt, p, 0, false);
+
+    if (gas) AudioX.update(0.30 + p.burn * 0.62, 1, 0, 0.25 + p.burn * 0.3, 0, true);
+    else AudioX.update(0.12, 0, 0, 0, 0, true);
+
+    const b = p.burn;
+    this.els.burnFill.style.width = (b * 100).toFixed(1) + '%';
+    const st = this.els.burnState;
+    if (b > 0.92) { st.textContent = '过热！起步会打滑'; st.className = 'bt-state bad'; }
+    else if (b >= 0.55) { st.textContent = '抓地良好 · 松手起步'; st.className = 'bt-state good'; }
+    else { st.textContent = gas ? '预热中…' : (MODE.isMobile() ? '按住油门烧胎' : '按住 W 烧胎'); st.className = 'bt-state'; }
+
+    this.updateHud();
+
+    if (this.burnT <= 0) {
+      p.launch = b > 0.92 ? 'overheat' : b >= 0.55 ? 'perfect' : 'normal';
+      p.mesh.rotation.z = 0;
+      p.mesh.rotation.x = 0;
+      this.state = 'countdown';
+      this.cdShown = -1;
+      this.els.burn.classList.remove('on');
+      toast(p.launch === 'perfect' ? '轮胎抓地良好，等绿灯' : p.launch === 'overheat' ? '烧胎过度，起步会打滑' : '正常起步');
+    }
+  },
+
+  applyLaunch() {
+    const p = this.player;
+    if (p.launch === 'perfect') {
+      p.vel.copy(p.forward()).multiplyScalar(8.5);
+      p.launchTimer = 1.2;
+      CameraRig.shake = 0.35;
+      flashScreen(0.12, '#8ef7ff');
+      AudioX.nitroBurst();
+      toast('弹射起步！');
+    } else if (p.launch === 'overheat') {
+      p.stallTimer = 1.0;
+      CameraRig.shake = 0.18;
+      toast('轮胎打滑，起步迟缓');
+    }
+  },
+
+  /* ---------- 每帧 ---------- */
+  update(dt) {
+    if (this.mode === 'menu') { Showroom.update(dt); return; }
+    if (this.paused || this.state === 'finished') return;
+
+    Input.update(dt);
+    const p = this.player;
+    const w = this.world;
+
+    if (this.state === 'burnout') {
+      this.updateBurnout(dt);
+      return;
+    }
+
+    if (this.state === 'countdown') {
+      this.countdown -= dt;
+      const n = Math.ceil(this.countdown - 0.6);
+      if (n !== this.cdShown) {
+        this.cdShown = n;
+        const text = n > 0 ? String(n) : (this.countdown > -0.4 ? 'GO!' : '');
+        this.els.cd.textContent = text;
+        this.els.cd.className = text ? 'show' : '';
+        if (text) { AudioX.blip(n > 0 ? 440 : 880, n > 0 ? 0.14 : 0.4, 0.16, 'square'); }
+      }
+      if (this.countdown <= -0.4) {
+        this.state = 'running';
+        this.els.cd.className = '';
+        this.els.cd.textContent = '';
+        this.applyLaunch();
+      }
+      // 倒计时期间只有相机
+      CameraRig.update(dt, p, 0, false);
+      AudioX.update(0.12, 0.1, 0, 0, 0, true);
+      this.updateHud();
+      return;
+    }
+
+    this.time += dt;
+
+    // 玩家
+    const info = updatePlayer(p, dt, Input);
+    DriftFX.update(dt, p, p.drift * (p.onRoad ? 1 : 0.7) + (p.speedKmh > 30 ? 0.2 * p.hbMix : 0));
+    if (this.funMode) this.trackLaps(p);
+
+    // 名次
+    let ahead = 0;
+    if (this.lanMode) {
+      const myProg = p.lap + p.prevT;
+      for (const g of LAN.ghosts) if (g.prog > myProg + 1e-4) ahead++;
+    } else {
+      const playerProg = p.lap + p.prevT;
+      for (const r of this.rivals) {
+        r.update(dt, playerProg, r.lap + (((r.t % 1) + 1) % 1));
+      }
+      GhostFX.update(dt, p, this.rivals);
+      // 对手车为虚体：只渲染模型与行驶，不与玩家发生碰撞
+      for (const r of this.rivals) {
+        if (r.lap + (((r.t % 1) + 1) % 1) > playerProg) ahead++;
+      }
+    }
+    this.pos = ahead + 1;
+
+    // 完赛：娱乐赛发车点在起跑线后一点点，第一次越线只是开始计圈，所以要多越一次线
+    if (p.lap >= this.level.laps + (this.funMode ? 1 : 0)) this.finish();
+
+    // 相机
+    const speed01 = clamp(p.speedKmh / this.player.perf.topSpeed, 0, 1);
+    CameraRig.update(dt, p, speed01, p.nitroOn);
+
+    // 逆行提示
+    const f = p.forward();
+    const s = this.world.track.sampleAt(p.trackHint);
+    const dot = f.x * s.t.x + f.z * s.t.z;
+    this.els.wrongway.classList.toggle('on', dot < -0.35 && p.speedKmh > 12);
+
+    // 太阳阴影跟随
+    const sun = w.sun;
+    sun.target.position.copy(p.pos);
+    sun.position.copy(p.pos).add(new THREE.Vector3(w.theme.sunPos[0] * 90, 120, w.theme.sunPos[2] * 90));
+    sun.target.updateMatrixWorld();
+
+    // 音频
+    const rpm = clamp(Math.abs(info.vLong) / Math.max(1, p.perf.topSpeed / 3.6), 0, 1);
+    AudioX.update(rpm, Input.throttle, speed01, p.drift * (p.onRoad ? 1 : 0.55), p.nitroOn ? 1 : 0, true);
+    $('#speedlines').style.opacity = clamp((speed01 - 0.55) / 0.45, 0, 1) * 0.85;
+
+    this.updateHud();
+  },
+
+  /* 娱乐赛单圈计时：越线一次算完成一圈，发车时那次越线跳过 */
+  trackLaps(p) {
+    if (p.lap <= this.lapSeen) return;
+    const lapT = this.time - this.lapStart;
+    this.lapStart = this.time;
+    this.lapSeen = p.lap;
+    if (this.lapSeen >= 2 && lapT > 3 && (this.bestLap == null || lapT < this.bestLap)) this.bestLap = lapT;
+  },
+
+  finish() {
+    if (this.state === 'finished') return;
+    this.state = 'finished';
+    this.paused = false;
+    const lv = this.level;
+    const pos = this.pos;
+    const t = this.time;
+
+    if (this.lanMode) {
+      LAN.onFinish(t);
+      this.finishInfo = { pos, time: t, reward: 0, isBest: false, next: null, lan: true,
+        top: Math.round(this.player.topSpeedSeen) };
+      AudioX.blip(pos === 1 ? 660 : 330, 0.5, 0.18, 'triangle');
+      $('#speedlines').style.opacity = 0;
+      Input.reset();
+      setTimeout(() => UI.showResult(this.finishInfo, lv), 800);
+      this.showHud(false);
+      return;
+    }
+
+    if (this.funMode) {
+      const isBest = Fun.record(lv.id, t, this.bestLap);
+      this.finishInfo = { pos: 1, time: t, reward: 0, isBest, top: Math.round(this.player.topSpeedSeen),
+        next: null, fun: true, lap: this.bestLap };
+      AudioX.blip(660, 0.5, 0.18, 'triangle');
+      $('#speedlines').style.opacity = 0;
+      Input.reset();
+      setTimeout(() => UI.showResult(this.finishInfo, lv), 800);
+      this.showHud(false);
+      return;
+    }
+
+    const prevBest = SAVE.records[lv.id];
+    const isBest = !prevBest || t < prevBest;
+    if (isBest) SAVE.records[lv.id] = t;
+
+    const factor = [1, 0.72, 0.55, 0.4, 0.3, 0.25][pos - 1] || 0.2;
+    const reward = Math.round(lv.reward * factor);
+    SAVE.coins += reward;
+    SAVE.stats.races++;
+    if (pos === 1) SAVE.stats.wins++;
+    SAVE.stats.dist += this.world.track.length * lv.laps / 1000;
+    SAVE.stats.topSpeed = Math.max(SAVE.stats.topSpeed, Math.round(this.player.topSpeedSeen));
+
+    // 解锁下一关
+    const idx = LEVELS.indexOf(lv);
+    const next = LEVELS[idx + 1];
+    if (next && !SAVE.unlocked.includes(next.id)) SAVE.unlocked.push(next.id);
+    persist(true);
+
+    this.finishInfo = { pos, time: t, reward, isBest, top: Math.round(this.player.topSpeedSeen), next };
+    AudioX.blip(pos === 1 ? 660 : 330, 0.5, 0.18, 'triangle');
+    $('#speedlines').style.opacity = 0;
+    Input.reset();
+    setTimeout(() => UI.showResult(this.finishInfo, lv), 900);
+    this.showHud(false);
+  },
+
+  /* ---------- HUD ---------- */
+  updateHud() {
+    this.frame++;
+    const p = this.player;
+    if (!p) return;
+    if (this.frame % 3 === 0) {
+      this.els.time.textContent = fmtTime(this.time);
+      this.els.nos.style.width = (p.nos * 100).toFixed(1) + '%';
+      this.els.nos.classList.toggle('low', p.nos < 0.25);
+    }
+    if (this.frame % 4 === 0) {
+      const lapShown = this.funMode ? clamp(Math.max(p.lap, 1), 1, this.level.laps)
+        : clamp(p.lap + 1, 1, this.level.laps);
+      this.els.lap.textContent = `${lapShown}/${this.level.laps}`;
+      this.els.pos.textContent = `${this.pos}/${this.all.length}`;
+    }
+    if (this.frame % 2 === 0) {
+      drawSpeedo(this.speedoCtx, p.speedKmh, p.perf.topSpeed, p.nos, p.nitroOn);
+    }
+    if (this.frame % 3 === 0) MiniMap.draw(this.miniCtx, p, this.lanMode ? LAN.ghosts : this.rivals, this.world.track);
+  },
+
+  /* ---------- 主循环 ---------- */
+  loop(ts) {
+    const dt = Math.min(0.05, this.last ? (ts - this.last) / 1000 : 0.016);
+    this.last = ts;
+    this.update(dt);
+    if (this.mode === 'race' && this.world) {
+      // 天空球跟着相机，超长图跑到边缘也不会穿出天空
+      if (this.world.sky) this.world.sky.position.copy(CameraRig.camera.position);
+      renderScene(this.world.scene, CameraRig.camera);
+    } else {
+      Showroom.render();
+    }
+    requestAnimationFrame(t => this.loop(t));
+  },
+};
+
+function onImpact(power) {
+  AudioX.crash(clamp(power / 90, 0.04, 0.3));
+  flashScreen(0.10, '#ffb060');
+}
+
+/* ---------------- 娱乐：十张自由计时地图（原 08_fun.js 整文件） ---------------- */
+const FUN_MAPS = [
+  { id: 'fun-mtn', name: '云海盘山', sub: '山道 · 弯多坡陡', theme: 'dawn', tag: '超长', km: 4.8,
+    laps: 2, rivals: 0, diff: 1, seed: 211, rx: 500, rz: 430, wob: 0.32, hill: 18, width: 13,
+    pts: 30, harm: [4, 7, 11], noBuild: true, reward: 0 },
+  { id: 'fun-hwy', name: '曙光长直', sub: '高速 · 长直线', theme: 'coast', tag: '超长', km: 3.8,
+    laps: 2, rivals: 0, diff: 1, seed: 223, rx: 860, rz: 240, wob: 0.06, hill: 3, width: 20,
+    pts: 16, harm: [3, 5, 7], reward: 0 },
+  { id: 'fun-city', name: '雨夜长街', sub: '城市 · 弯直均衡', theme: 'city', tag: '超长', km: 4.2,
+    laps: 1, rivals: 0, diff: 1, seed: 237, rx: 640, rz: 500, wob: 0.18, hill: 8, width: 16,
+    pts: 20, harm: [3, 6, 9], reward: 0 },
+  { id: 'fun-canyon', name: '峡谷远征', sub: '荒漠 · 起伏长弯', theme: 'desert', tag: '超长', km: 4.4,
+    laps: 2, rivals: 0, diff: 1, seed: 251, rx: 560, rz: 470, wob: 0.26, hill: 22, width: 14,
+    pts: 26, harm: [4, 6, 9], reward: 0 },
+  { id: 'fun-coast', name: '环岛公路', sub: '海岸 · 高速巡航', theme: 'sunset', tag: '超长', km: 3.8,
+    laps: 1, rivals: 0, diff: 1, seed: 263, rx: 700, rz: 400, wob: 0.14, hill: 5, width: 17,
+    pts: 22, harm: [3, 5, 8], reward: 0 },
+  { id: 'fun-alps', name: '雪岭回环', sub: '夜间 · 连续发卡', theme: 'night', tag: '超长', km: 4.8,
+    laps: 2, rivals: 0, diff: 1, seed: 277, rx: 520, rz: 520, wob: 0.24, hill: 26, width: 14,
+    pts: 24, harm: [5, 8, 11], reward: 0 },
+
+  { id: 'fun-loop', name: '旧城窄巷', sub: '街巷 · 短打快跑', theme: 'city', tag: '短图', km: 1.4,
+    laps: 3, rivals: 0, diff: 1, seed: 307, rx: 205, rz: 175, wob: 0.22, hill: 3, width: 15,
+    pts: 16, harm: [3, 5, 7], reward: 0 },
+  { id: 'fun-park', name: '湖畔环道', sub: '郊野 · 平缓散步', theme: 'coast', tag: '短图', km: 1.4,
+    laps: 3, rivals: 0, diff: 1, seed: 311, rx: 230, rz: 185, wob: 0.12, hill: 4, width: 16,
+    pts: 16, harm: [3, 5, 7], reward: 0 },
+  { id: 'fun-dock', name: '港口折返', sub: '码头 · 直角常客', theme: 'sunset', tag: '短图', km: 1.6,
+    laps: 2, rivals: 0, diff: 1, seed: 331, rx: 215, rz: 160, wob: 0.26, hill: 1.5, width: 14,
+    pts: 18, harm: [4, 6, 9], reward: 0 },
+  { id: 'fun-hill', name: '山脚短途', sub: '丘陵 · 起伏不歇', theme: 'desert', tag: '短图', km: 1.8,
+    laps: 3, rivals: 0, diff: 1, seed: 347, rx: 195, rz: 210, wob: 0.30, hill: 9, width: 13,
+    pts: 18, harm: [4, 7, 10], reward: 0 },
+];
+FUN_MAPS.forEach(m => { LEVEL_BY_ID[m.id] = m; });
+const FUN_MAP_BY_ID = {};
+FUN_MAPS.forEach(m => { FUN_MAP_BY_ID[m.id] = m; });
+
+/* 本地日期，用来判断今天是否换过天 */
+function funDayKey() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+const Fun = {
+  /* 跨天就把圈速记录清空；返回 true 表示刚刚清过 */
+  checkDay() {
+    if (!SAVE.fun) SAVE.fun = { day: '', best: {} };
+    if (!SAVE.fun.best || typeof SAVE.fun.best !== 'object') SAVE.fun.best = {};
+    const today = funDayKey();
+    if (SAVE.fun.day === today) return false;
+    SAVE.fun.day = today;
+    SAVE.fun.best = {};
+    persist(true);
+    return true;
+  },
+
+  best(mapId) {
+    this.checkDay();
+    return SAVE.fun.best[mapId] || null;
+  },
+
+  /* 返回本次是否刷新了今日总用时 */
+  record(mapId, run, lap) {
+    if (!FUN_MAP_BY_ID[mapId]) return false;
+    this.checkDay();
+    const cur = SAVE.fun.best[mapId] || { run: null, lap: null };
+    let bestRun = false;
+    if (isFinite(run) && run > 0 && (cur.run == null || run < cur.run)) { cur.run = run; bestRun = true; }
+    if (isFinite(lap) && lap > 0 && (cur.lap == null || lap < cur.lap)) cur.lap = lap;
+    SAVE.fun.best[mapId] = cur;
+    persist(true);
+    return bestRun;
+  },
+
+  render() {
+    this.checkDay();
+    const grid = $('#fun-grid');
+    grid.innerHTML = '';
+    FUN_MAPS.forEach(m => {
+      const rec = SAVE.fun.best[m.id];
+      const th = THEMES[m.theme];
+      const c1 = '#' + new THREE.Color(th.sky[0]).getHexString();
+      const c2 = '#' + new THREE.Color(th.sky[1]).getHexString();
+      const card = document.createElement('div');
+      card.className = 'level-card';
+      card.innerHTML = `
+        <div class="art" style="background:linear-gradient(160deg,${c1} 0%,${c2} 60%,#0b0e15 100%)"></div>
+        <div class="stars">${rec && rec.run != null ? '★' : ''}</div>
+        <div class="info">
+          <h4>${m.name}</h4>
+          <div class="meta"><span>${m.tag}</span><span>${m.km.toFixed(1)} km</span><span>${m.laps} 圈</span></div>
+          <div class="best">${rec && rec.run != null
+            ? '今日 ' + fmtTime(rec.run) + ' · 单圈 ' + fmtTime(rec.lap)
+            : '今日未跑 · 不计货币'}</div>
+        </div>
+        <div class="road-strip"></div>`;
+      card.onclick = () => Game.start(m.id, { fun: true });
+      grid.appendChild(card);
+    });
+  },
+};
+/* ============================================================
+   assets 模块：主题数据 / 程序化纹理 / 环境反射 / 天空 /
+   赛道 / 地形 / 路面护栏 / 环境物件 / 世界构建 / 展示台
+   （由单文件按职责拆分而来，代码逻辑与缩进保持原样）
+   ============================================================ */
+
+/* ---------------- 主题数据（THEMES，原位于 01_core.js） ---------------- */
+const THEMES = {
+  sunset: { sky: [0x1d2a52, 0xff8a4c], fog: 0xe08a5a, fogD: 0.0016, grass: 0x51603a, road: 0x2b2c31,
+    sun: [0xffb070, 1.6], amb: [0x8fa0c8, 0.55], sunPos: [-0.55, 0.24, -1], night: false, accent: '#ff8a4c' },
+  night:  { sky: [0x03040d, 0x16203c], fog: 0x0a1020, fogD: 0.0026, grass: 0x1b2a2a, road: 0x232529,
+    sun: [0x8fa6ff, 0.55], amb: [0x2a3a66, 0.5], sunPos: [0.3, 0.5, 0.4], night: true, accent: '#48a0ff' },
+  coast:  { sky: [0x2f7fd0, 0xcfeaff], fog: 0xb9dcf0, fogD: 0.0011, grass: 0x6a7f4a, road: 0x2e3036,
+    sun: [0xfff2d8, 2.0], amb: [0x9fc4e8, 0.6], sunPos: [0.5, 0.62, 0.2], night: false, accent: '#39c8ff' },
+  city:   { sky: [0x06060f, 0x241a3c], fog: 0x120e22, fogD: 0.0022, grass: 0x1a1a26, road: 0x222429,
+    sun: [0xb9a6ff, 0.6], amb: [0x302a58, 0.55], sunPos: [-0.4, 0.42, 0.5], night: true, accent: '#b46bff' },
+  desert: { sky: [0x3f7fb8, 0xf2d9ae], fog: 0xe2c79b, fogD: 0.0013, grass: 0xa88a5c, road: 0x35322e,
+    sun: [0xfff0cd, 2.2], amb: [0xd8c8a8, 0.6], sunPos: [0.35, 0.75, 0.1], night: false, accent: '#ffb84d' },
+  dawn:   { sky: [0x1b1838, 0xffa9b8], fog: 0xd79aa8, fogD: 0.0016, grass: 0x4a5240, road: 0x2a2b30,
+    sun: [0xffc8b0, 1.7], amb: [0x8f8fc0, 0.58], sunPos: [-0.2, 0.3, -0.9], night: false, accent: '#ff7b9c' },
+};
 
 /* ---------------- 程序化纹理 ---------------- */
 function canvasTex(w, h, draw, repeat) {
@@ -1409,24 +2025,70 @@ function makeBuildingTexture(theme) {
   }, true);
 }
 
-/* ---------------- 环境反射（装饰车漆） ---------------- */
-function makeEnvMap(theme) {
-  const top = new THREE.Color(theme.sky[0]), bot = new THREE.Color(theme.sky[1]);
-  const faces = [];
-  for (let i = 0; i < 6; i++) {
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
-    const g = c.getContext('2d');
-    const grd = g.createLinearGradient(0, 0, 0, 64);
-    grd.addColorStop(0, '#' + top.getHexString());
-    grd.addColorStop(1, '#' + bot.getHexString());
-    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
-    faces.push(c);
-  }
-  const tex = new THREE.CubeTexture(faces);
+/* ---------------- TEX 初始化（原位于 03_race.js 顶部） ---------------- */
+TEX.road = makeRoadTexture();
+TEX.glow = makeGlowTexture();
+TEX.shadow = canvasTex(128, 128, (g, W, H) => {
+  const grd = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2);
+  grd.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grd.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+});
+
+/* ---------------- 摄影棚 HDRI（第 6 项，无外部文件） ---------------- */
+let _studioEnv = null;
+/** 用 canvas 造一张等距柱状摄影棚贴图，经 PMREM 变成环境贴图；只造一次 */
+function makeStudioEnv() {
+  if (_studioEnv) return _studioEnv;
+  const W = 1024, H = 512;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  // 顶棚暗灰 → 地面稍亮
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0.0, '#14181f');
+  bg.addColorStop(0.42, '#0c1016');
+  bg.addColorStop(0.5, '#151a22');
+  bg.addColorStop(0.62, '#222a34');
+  bg.addColorStop(1.0, '#0d1116');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // 顶部柔光灯带：横向长条 + 几个亮斑，车漆上方反射出这些灯带
+  const strip = (x, y, w, h, a) => {
+    const grad = g.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, `rgba(255,250,240,0)`);
+    grad.addColorStop(0.5, `rgba(255,248,235,${a})`);
+    grad.addColorStop(1, `rgba(255,250,240,0)`);
+    g.fillStyle = grad;
+    g.fillRect(x, y, w, h);
+  };
+  strip(60, 34, 360, 46, 0.92);
+  strip(560, 46, 380, 40, 0.78);
+  strip(120, 96, 220, 26, 0.5);
+  strip(700, 100, 240, 24, 0.46);
+  // 侧向补光带（左右两端）
+  const side = (x, w, a) => {
+    const grad = g.createLinearGradient(x, 0, x + w, 0);
+    grad.addColorStop(0, `rgba(120,170,220,0)`);
+    grad.addColorStop(0.5, `rgba(150,200,255,${a})`);
+    grad.addColorStop(1, `rgba(120,170,220,0)`);
+    g.fillStyle = grad; g.fillRect(x, 110, w, 240);
+  };
+  side(0, 70, 0.5); side(W - 70, 70, 0.5);
+  // 地面反光（车底附近反射一点亮）
+  g.fillStyle = 'rgba(60,80,100,0.18)';
+  g.fillRect(0, H * 0.58, W, H * 0.12);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.encoding = THREE.sRGBEncoding;
   tex.needsUpdate = true;
-  return tex;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const target = pmrem.fromEquirectangular(tex);
+  tex.dispose();
+  pmrem.dispose();
+  _studioEnv = target.texture;
+  return _studioEnv;
 }
 
 /* ---------------- 天空 ---------------- */
@@ -1661,18 +2323,14 @@ function makeTreeMesh(theme, rand, count) {
   return { trunk, leaf };
 }
 
-function makeLamp(track, theme) {
-  const group = new THREE.Group();
+function makeLamp(theme) {
+  // 返回已按灯柱原位平移的几何体与共享材质，供 InstancedMesh 填充：几十个灯柱只占 3 个 draw call
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.5, metalness: 0.8 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 7.2, 8), poleMat);
-  pole.position.y = 3.6;
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 0.14), poleMat);
-  arm.position.set(-0.95, 7.1, 0);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.16, 0.34),
-    new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: theme.night ? 0xffd9a0 : 0x554433, emissiveIntensity: theme.night ? 1.6 : 0.3 }));
-  head.position.set(-1.75, 7.02, 0);
-  group.add(pole, arm, head);
-  return group;
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: theme.night ? 0xffd9a0 : 0x554433, emissiveIntensity: theme.night ? 1.6 : 0.3 });
+  const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 7.2, 8); poleGeo.translate(0, 3.6, 0);
+  const armGeo = new THREE.BoxGeometry(1.9, 0.14, 0.14); armGeo.translate(-0.95, 7.1, 0);
+  const headGeo = new THREE.BoxGeometry(0.7, 0.16, 0.34); headGeo.translate(-1.75, 7.02, 0);
+  return { poleGeo, armGeo, headGeo, poleMat, headMat };
 }
 
 /* ---------------- 世界 ---------------- */
@@ -1684,7 +2342,9 @@ class World {
     this.track = new Track(level);
     this.disposables = [];
     const th = this.theme;
-    this.envMap = makeEnvMap(th);
+    // 摄影棚 HDRI 环境（第 6 项）：scene.environment 给车漆/玻璃真实反射
+    this.envMap = makeStudioEnv();
+    this.scene.environment = this.envMap;
 
     this.scene.fog = new THREE.FogExp2(th.fog, th.fogD);
     this.scene.background = new THREE.Color(th.fog);
@@ -1756,26 +2416,39 @@ class World {
     // 路灯：长赛道拉大间距，避免几百个灯柱拖垮帧率
     const lampSpacing = clamp(track.length / 26, 46, 140);
     const lampCount = Math.floor(track.length / lampSpacing);
-    const proto = makeLamp(track, th);
+    const lampParts = makeLamp(th);
+    const poleInst = new THREE.InstancedMesh(lampParts.poleGeo, lampParts.poleMat, lampCount);
+    const armInst = new THREE.InstancedMesh(lampParts.armGeo, lampParts.poleMat, lampCount);
+    const headInst = new THREE.InstancedMesh(lampParts.headGeo, lampParts.headMat, lampCount);
     const glowTex = TEX.glow;
+    const lm4 = new THREE.Matrix4(), lq = new THREE.Quaternion(), lsc = new THREE.Vector3(1, 1, 1), lpv = new THREE.Vector3();
+    let lampPlaced = 0;
     for (let i = 0; i < lampCount; i++) {
       const s = track.samples[Math.floor(i / lampCount * track.samples.length)];
       const side = i % 2 === 0 ? 1 : -1;
       const off = track.halfW + 2.6;
-      const l = proto.clone();
-      l.position.set(s.p.x + s.n.x * off * side, s.p.y, s.p.z + s.n.z * off * side);
-      l.rotation.y = Math.atan2(-s.n.x * side, -s.n.z * side);
-      this.scene.add(l);
+      lpv.set(s.p.x + s.n.x * off * side, s.p.y, s.p.z + s.n.z * off * side);
+      lq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-s.n.x * side, -s.n.z * side));
+      lm4.compose(lpv, lq, lsc);
+      poleInst.setMatrixAt(lampPlaced, lm4);
+      armInst.setMatrixAt(lampPlaced, lm4);
+      headInst.setMatrixAt(lampPlaced, lm4);
       if (th.night) {
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({
           map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.55,
           blending: THREE.AdditiveBlending, depthWrite: false,
         }));
         sp.scale.set(6, 6, 1);
-        sp.position.copy(l.position).add(new THREE.Vector3(0, 7.0, 0));
+        sp.position.copy(lpv).add(new THREE.Vector3(0, 7.0, 0));
         this.scene.add(sp);
       }
+      lampPlaced++;
     }
+    poleInst.count = armInst.count = headInst.count = lampPlaced;
+    poleInst.instanceMatrix.needsUpdate = true;
+    armInst.instanceMatrix.needsUpdate = true;
+    headInst.instanceMatrix.needsUpdate = true;
+    this.scene.add(poleInst, armInst, headInst);
   }
 
   _groundY(near, x, z) {
@@ -1869,13 +2542,395 @@ class World {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(m => {
           if (m.map && !keep.has(m.map)) m.map.dispose();
-          if (m.envMap) m.envMap.dispose();
+          if (m.envMap && m.envMap !== _studioEnv) m.envMap.dispose();
           m.dispose();
         });
       }
     });
     this.scene.clear();
   }
+}
+
+/* ---------------- 展示台（菜单里的 3D 车，原位于 03_race.js） ---------------- */
+const Showroom = {
+  scene: null, camera: null, car: null, t: 0, ready: false,
+  init() {
+    const s = new THREE.Scene();
+    s.background = new THREE.Color(0x070810);
+    s.fog = new THREE.FogExp2(0x070810, 0.045);
+    const cam = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 200);
+    cam.position.set(5.6, 2.4, 6.6);
+    cam.lookAt(0, 0.62, 0);
+
+    const amb = new THREE.HemisphereLight(0x8899cc, 0x101018, 0.7);
+    s.add(amb);
+    const key = new THREE.DirectionalLight(0xffe6cc, 2.0); key.position.set(5, 8, 4); s.add(key);
+    const rim = new THREE.DirectionalLight(0x4fc8ff, 2.2); rim.position.set(-6, 4, -5); s.add(rim);
+    const fill = new THREE.PointLight(0xff6a1a, 14, 30, 2); fill.position.set(0, 1.2, 7); s.add(fill);
+
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(9, 64),
+      new THREE.MeshStandardMaterial({ color: 0x0e1018, roughness: 0.32, metalness: 0.65 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    s.add(floor);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(3.35, 3.5, 96),
+      new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.01;
+    s.add(ring);
+    const grid = new THREE.GridHelper(18, 36, 0x223044, 0x161c28);
+    grid.position.y = 0.005;
+    s.add(grid);
+
+    this.scene = s; this.camera = cam;
+    this.env = makeStudioEnv();
+    s.environment = this.env;
+    this.ready = true;
+  },
+  setCar(carDef) {
+    if (!this.ready) this.init();
+    if (this.car) { this.scene.remove(this.car); this.car = null; }
+    const mesh = buildCarMesh(carDef, this.env, { night: false });
+    mesh.position.set(0, 0, 0);
+    mesh.rotation.y = Math.PI * 0.15;
+    this.scene.add(mesh);
+    this.car = mesh;
+    this.t = 0;
+    // glb 未命中时上面给的是程序化兜底；拉到了再重绘一次
+    if (carDef.glb && !GLB_CACHE[carDef.id] && typeof glbFetch === 'function') {
+      const id = carDef.id;
+      glbFetch(carDef, this.env, { night: false }).then(() => {
+        if (!this.car || !this.current || this.current.id !== id) return;
+        this.setCar(carDef);
+      }).catch(() => null);
+    }
+    this.current = carDef;
+  },
+  offset: 1.4,
+  update(dt) {
+    if (!this.car) return;
+    this.t += dt;
+    this.car.rotation.y = Math.PI * 0.15 + Math.sin(this.t * 0.35) * 0.35;
+    const cam = this.camera;
+    const a = Math.sin(this.t * 0.22) * 0.55;
+    const ox = this.offset || 1.4;
+    cam.position.set(6.0 * Math.cos(a) + ox, 2.15 + Math.sin(this.t * 0.4) * 0.14, 7.2 * Math.sin(a) + 5.6);
+    cam.lookAt(ox * 0.82, 0.66, 0);
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+  },
+  render() { renderScene(this.scene, this.camera); },
+};
+/* ============================================================
+   极速狂飙 ASPHALT RUSH — gltf 模块
+   精简 GLB 加载器：解析固定素材（10 个命名材质 / 11 个节点组 / 无贴图）
+   仅支持 POSITION/NORMAL 浮点顶点 + uint16/uint32 索引，无 UV、无贴图
+   ============================================================ */
+
+const GLB_CACHE = {};   // carDef.id -> { group, mats, wheels, headMat, tailMat, bounds }
+const GLB_LOADING = {};  // carDef.id -> Promise
+const GLB_BASE = '';     // glb 目录前缀（留空 = 与页面同目录）
+const GLB_MATERIAL_NAMES = ['paint', 'glass', 'trim', 'chrome', 'headlight', 'taillight', 'signal', 'tyre', 'rim', 'interior'];
+
+function glbReadAccessor(j, bin, idx) {
+  const acc = j.accessors[idx];
+  const bv = j.bufferViews[acc.bufferView];
+  const compCount = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[acc.type];
+  const compBytes = acc.componentType === 5126 ? 4 : acc.componentType === 5123 ? 2 : 4;
+  const start = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+  const len = acc.count * compCount;
+  let arr;
+  if (acc.componentType === 5126) arr = new Float32Array(bin, start, len);
+  else if (acc.componentType === 5123) arr = new Uint16Array(bin, start, len);
+  else arr = new Uint32Array(bin, start, len);
+  // 拷贝到独立数组，避免对 bin 切片引用被回收后失效
+  return arr.slice();
+}
+
+function glbParse(arrayBuffer) {
+  const dv = new DataView(arrayBuffer);
+  const magic = dv.getUint32(0, true);
+  if (magic !== 0x46546c67) throw new Error('不是 GLB 文件');
+  const total = dv.getUint32(8, true);
+  let off = 12, json = null, bin = null;
+  while (off < total) {
+    const clen = dv.getUint32(off, true);
+    const ctype = dv.getUint32(off + 4, true);
+    const chunk = arrayBuffer.slice(off + 8, off + 8 + clen);
+    if (ctype === 0x4e4f534a) json = JSON.parse(new TextDecoder('utf-8').decode(chunk));
+    else if (ctype === 0x004e4942) bin = chunk;
+    off += 8 + clen;
+  }
+  if (!json || !bin) throw new Error('GLB 缺 JSON 或 BIN 块');
+  return { json, bin };
+}
+
+function glbMaterial(j, name, carDef, envMap, opts) {
+  const src = j.materials.find(m => m.name === name);
+  const pbr = (src && src.pbrMetallicRoughness) || {};
+  const base = pbr.baseColorFactor || [0.5, 0.5, 0.5, 1];
+  const col = new THREE.Color(base[0], base[1], base[2]);
+  const glassGlass = typeof QUALITY !== 'undefined' && QUALITY >= 2;
+  const night = opts && opts.night;
+  let m;
+  switch (name) {
+    case 'paint': m = new THREE.MeshPhysicalMaterial({
+      color: carDef.color, metalness: 0.72, roughness: 0.24, envMap, envMapIntensity: 1.1,
+      clearcoat: 0.8, clearcoatRoughness: 0.15,
+    }); break;
+    case 'glass': m = new THREE.MeshPhysicalMaterial({
+      color: 0x0b0f16,
+      metalness: glassGlass ? 0.0 : 0.95,
+      roughness: glassGlass ? 0.05 : 0.09,
+      envMap, envMapIntensity: 1.5,
+      transmission: glassGlass ? 1.0 : 0,
+      thickness: glassGlass ? 0.5 : 0,
+      transparent: glassGlass,
+    }); break;
+    case 'tyre': m = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.95, metalness: 0.0 }); break;
+    case 'rim': m = new THREE.MeshStandardMaterial({ color: carDef.rim || 0xbfc4cc, metalness: 0.98, roughness: 0.18, envMap }); break;
+    case 'headlight': m = new THREE.MeshStandardMaterial({ color: 0xfff6e0, emissive: 0xfff0c8, emissiveIntensity: night ? 2.4 : 0.65, roughness: 0.25, metalness: 0.2 }); break;
+    case 'taillight': m = new THREE.MeshStandardMaterial({ color: 0x8a1010, emissive: 0xff2a1a, emissiveIntensity: night ? 2.2 : 1.1, roughness: 0.3 }); break;
+    case 'signal': m = new THREE.MeshStandardMaterial({ color: 0xffa030, emissive: 0x8a3010, emissiveIntensity: 0.4, roughness: 0.4, metalness: 0.1 }); break;
+    default: m = new THREE.MeshStandardMaterial({ color: col, metalness: pbr.metallicFactor != null ? pbr.metallicFactor : 0.2, roughness: pbr.roughnessFactor != null ? pbr.roughnessFactor : 0.5 });
+  }
+  m.name = name;
+  return m;
+}
+
+function glbBuildGeometry(j, bin, prim) {
+  const pos = glbReadAccessor(j, bin, prim.attributes.POSITION);
+  const nrm = prim.attributes.NORMAL != null ? glbReadAccessor(j, bin, prim.attributes.NORMAL) : null;
+  const idx = prim.indices != null ? glbReadAccessor(j, bin, prim.indices) : null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  if (nrm) g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  if (idx) g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** 解析 GLB 为可直接挂到场景的 Group，并定位轮子节点与前后灯材质 */
+function parseGLB(arrayBuffer, carDef, envMap, opts) {
+  const { json, bin } = glbParse(arrayBuffer);
+  const mats = {};
+  for (const name of GLB_MATERIAL_NAMES) mats[name] = glbMaterial(json, name, carDef, envMap, opts);
+  const sceneDef = json.scenes[json.scene == null ? 0 : json.scene];
+  const group = new THREE.Group();
+  const wheels = [];
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9, maxY = -1e9;
+
+  const addNode = (nodeDef) => {
+    const nodeName = nodeDef.name || '';
+    const meshDef = nodeDef.mesh != null ? json.meshes[nodeDef.mesh] : null;
+    const isWheel = /^wheel_/i.test(nodeName);
+    const holder = new THREE.Group();
+    holder.name = nodeName;
+    if (nodeDef.translation) holder.position.fromArray(nodeDef.translation);
+    if (nodeDef.rotation) holder.quaternion.fromArray(nodeDef.rotation);
+    if (nodeDef.scale) holder.scale.fromArray(nodeDef.scale);
+    if (isWheel) holder.userData.front = /wheel_f/i.test(nodeName);
+
+    if (meshDef) {
+      for (const prim of meshDef.primitives) {
+        const matName = json.materials[prim.material] ? json.materials[prim.material].name : 'trim';
+        const mat = mats[matName] || mats.trim;
+        const geo = glbBuildGeometry(json, bin, prim);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = matName !== 'glass' && matName !== 'interior';
+        mesh.receiveShadow = matName !== 'glass';
+        mesh.userData.noGhost = matName === 'glass' || matName === 'interior';
+        holder.add(mesh);
+      }
+    }
+    if (isWheel) { holder.userData.wheel = true; wheels.push(holder); }
+    if (nodeDef.children) for (const c of nodeDef.children) addNode(json.nodes[c]);
+    return holder;
+  };
+
+  for (const ni of sceneDef.nodes) group.add(addNode(json.nodes[ni]));
+
+  // 包围盒（含节点平移）：用世界坐标算，轮子局部坐标不在原点
+  group.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  group.traverse(o => {
+    if (!o.isMesh) return;
+    const p = o.geometry.attributes.position.array;
+    for (let i = 0; i < p.length; i += 3) {
+      v.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(o.matrixWorld);
+      if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x;
+      if (v.y < minY) minY = v.y; if (v.y > maxY) maxY = v.y;
+      if (v.z < minZ) minZ = v.z; if (v.z > maxZ) maxZ = v.z;
+    }
+  });
+
+  // 车身包围盒用于 cfg：DriftFX 需要 len/wid
+  const len = maxZ - minZ, wid = maxX - minX;
+  const bounds = { minX, maxX, minY, maxY, minZ, maxZ };
+  const cfg = {
+    len, wid,
+    low: minY, belt: (minY + maxY) * 0.5, roofY: maxY,
+    rr: -len * 0.315, rf: len * 0.315,
+    noseY: 0, tailY: 0, wheel: 0.34, wing: false,
+  };
+
+  const headMat = mats.headlight, tailMat = mats.taillight;
+  return { group, mats, wheels, headMat, tailMat, bounds, cfg };
+}
+
+function glbFetch(carDef, envMap, opts) {
+  const id = carDef.id;
+  if (GLB_CACHE[id]) return Promise.resolve(GLB_CACHE[id]);
+  if (GLB_LOADING[id]) return GLB_LOADING[id];
+  const url = (typeof GLB_BASE !== 'undefined' ? GLB_BASE : '') + carDef.glb;
+  GLB_LOADING[id] = fetch(url).then(r => {
+    if (!r.ok) throw new Error('glb 加载失败: ' + url + ' ' + r.status);
+    return r.arrayBuffer();
+  }).then(buf => {
+    const parsed = parseGLB(buf, carDef, envMap, opts);
+    GLB_CACHE[id] = parsed;
+    GLB_LOADING[id] = null;
+    return parsed;
+  }).catch(err => {
+    GLB_LOADING[id] = null;
+    throw err;
+  });
+  return GLB_LOADING[id];
+}
+
+/** 预加载所有 glb，供菜单/车库/比赛前调用；返回 Promise，失败静默（回退程序化） */
+function preloadCarGLBs(carDefs, envMap, opts) {
+  const list = carDefs || CARS;
+  return Promise.all(list.map(c => glbFetch(c, envMap, opts).catch(() => null)));
+}
+
+/** 从缓存同步取一份克隆的 glb 车模；miss 时返回 null 让调用方回退 */
+function buildCarMeshFromGLB(carDef, envMap, opts) {
+  const cache = GLB_CACHE[carDef.id];
+  if (!cache) return null;
+  const g = cache.group.clone(true);
+  const cl = cache.mats;
+  // 每次构建克隆一整套材质防止多车共享污染：paint 要按车色、envMap 要按当前场景
+  const mats = {};
+  for (const nm in cl) mats[nm] = cl[nm].clone();
+  mats.paint.color.set(carDef.color);
+  if (typeof QUALITY !== 'undefined' && QUALITY < 2) {
+    mats.glass.metalness = 0.95; mats.glass.roughness = 0.09;
+    mats.glass.transmission = 0; mats.glass.transparent = false;
+  }
+  if (envMap) for (const nm in mats) if (mats[nm].envMap !== undefined) mats[nm].envMap = envMap;
+  const night = opts && opts.night;
+  mats.headlight.emissiveIntensity = night ? 2.4 : 0.65;
+  mats.taillight.emissiveIntensity = night ? 2.2 : 1.1;
+  const wheels = [];
+  let headMat = mats.headlight, tailMat = mats.taillight;
+  g.traverse(o => {
+    if (o.isMesh) {
+      const nm = o.material && o.material.name;
+      if (nm && mats[nm]) o.material = mats[nm];
+      if (nm === 'headlight') headMat = o.material;
+      if (nm === 'taillight') tailMat = o.material;
+    }
+    if (o.userData && o.userData.wheel) wheels.push(o);
+  });
+
+  const cfg = cache.cfg;
+  const hl = cfg.len / 2;
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(cfg.len * 1.15, cfg.wid * 1.5),
+    new THREE.MeshBasicMaterial({ map: TEX.shadow, transparent: true, opacity: 0.55, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  shadow.renderOrder = 2;
+  shadow.userData.noGhost = true;
+  g.add(shadow);
+
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0x66d4ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const flames = [];
+  for (const sx of [1, -1]) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.7, 8), flameMat);
+    f.rotation.x = Math.PI / 2;
+    f.position.set(sx * cfg.wid * 0.17, cfg.low + 0.12, -hl - 0.42);
+    f.visible = false;
+    f.userData.noGhost = true;
+    g.add(f);
+    flames.push(f);
+  }
+
+  g.userData = {
+    wheels, cfg, body: carDef.body,
+    flames, shadow, headMat, tailMat,
+  };
+  return g;
+}
+/* ============================================================
+   极速狂飙 ASPHALT RUSH — car 模块
+   车辆数据、改装与性能计算、车辆模型构建、车辆实体与特效
+   （拆分自 01_core.js / 02_world.js / 03_race.js，逻辑保持原样）
+   ============================================================ */
+
+/* ---------------- 车辆 ---------------- */
+/* 6 辆 glb 车模（CC0，car.json 参数换算）：acc=0-100 秒反推（数字越大越快）、grip 近接 */
+const CARS = [
+  { id: 'skipjack',  name: 'Skipjack',  cls: 'D', price: 0,     top: 230, acc: 4.70, grip: 0.92, color: 0x4488ff, rim: 0xbfc4cc, steer: 2.2, glb: 'skipjack.glb' },
+  { id: 'quickstep', name: 'Quickstep', cls: 'C', price: 2500,  top: 262, acc: 4.26, grip: 0.95, color: 0xff4422, rim: 0xbfc4cc, steer: 1.85, glb: 'quickstep.glb' },
+  { id: 'broadside', name: 'Broadside', cls: 'B', price: 6000,  top: 288, acc: 3.29, grip: 0.84, color: 0xffaa00, rim: 0xbfc4cc, steer: 1.5, glb: 'broadside.glb' },
+  { id: 'windshift', name: 'Windshift', cls: 'A', price: 14000, top: 318, acc: 3.26, grip: 1.16, color: 0x22cc55, rim: 0xbfc4cc, steer: 2.0, glb: 'windshift.glb' },
+  { id: 'longnote',  name: 'Longnote',  cls: 'S', price: 28000, top: 348, acc: 3.02, grip: 1.10, color: 0xcc00ff, rim: 0xbfc4cc, steer: 1.95, glb: 'longnote.glb' },
+  { id: 'bluehour',  name: 'Blue Hour', cls: 'S+', price: 80000, top: 390, acc: 2.39, grip: 1.26, color: 0x00ffff, rim: 0xbfc4cc, steer: 1.8, glb: 'bluehour.glb' },
+];
+const CAR_BY_ID = {};
+CARS.forEach((c, i) => { c.index = i; CAR_BY_ID[c.id] = c; });
+const CAR_FALLBACK_BODY = 'coupe';   // glb 未命中时程序化兜底用的车型
+// 车表就绪后再读存档（loadSave 里要校验车 id）
+SAVE = loadSave();
+
+/* ---------------- 改装 ---------------- */
+const UPGRADES = [
+  { id: 'engine', name: '发动机', icon: '⚙', desc: '提升极速与后段加速' },
+  { id: 'turbo',  name: '涡轮增压', icon: '🌀', desc: '大幅提升起步与中段加速' },
+  { id: 'tires',  name: '高性能轮胎', icon: '◉', desc: '提高抓地力，过弯更快' },
+  { id: 'susp',   name: '悬挂系统', icon: '⌁', desc: '高速稳定与转向响应' },
+  { id: 'nos',    name: '氮气系统', icon: '⚡', desc: '增加氮气储量与推力' },
+  { id: 'gear',   name: '变速箱', icon: '⛭', desc: '缩短换挡间隔，提升极速' },
+];
+const MAX_LEVEL = 5;
+const tuneCost = (car, lvl) => Math.round((900 + car.price * 0.024) * (1 + lvl * 0.85));
+
+/* 车辆性能：u 为改装等级，全 0 即原厂 */
+function makePerf(car, u) {
+  const top = car.top * (1 + u.engine * 0.042 + u.gear * 0.016 + u.turbo * 0.013);
+  const acc = car.acc * (1 - u.engine * 0.032 - u.turbo * 0.048 - u.gear * 0.018);
+  const grip = car.grip * (1 + u.tires * 0.028 + u.susp * 0.018);
+  const nosCap = 1 + u.nos * 0.10;
+  return {
+    car, up: u,
+    topSpeed: top,           // km/h
+    accel100: acc,           // 秒
+    grip,
+    nosCap,
+    brake: 22 + car.index * 1.6 + u.tires * 0.6,
+    // 直观展示用 0-100 分值
+    sSpeed: clamp((top - 150) / 230, 0, 1),
+    sAccel: clamp((5.2 - acc) / 3.6, 0, 1),
+    sGrip: clamp((grip - 0.8) / 0.7, 0, 1),
+    sNos: clamp((nosCap - 1) / 0.6, 0, 1),
+  };
+}
+const STOCK_UP = { engine: 0, turbo: 0, tires: 0, susp: 0, nos: 0, gear: 0 };
+/* 车辆最终性能（含改装） */
+function perfOf(carId) {
+  return makePerf(CAR_BY_ID[carId], upOf(carId));
+}
+/* AI 对手用原厂性能：不读玩家改装，避免玩家升级后被同款 AI 暗中变强 */
+function stockPerfOf(carId) {
+  return makePerf(CAR_BY_ID[carId], STOCK_UP);
 }
 
 /* ---------------- 车辆模型 ---------------- */
@@ -1892,17 +2947,37 @@ const BODY_CFG = {
 
 function buildCarMesh(carDef, envMap, opts) {
   opts = opts || {};
-  const cfg = BODY_CFG[carDef.body] || BODY_CFG.coupe;
+  if (carDef.glb) {
+    const glbMesh = buildCarMeshFromGLB(carDef, envMap, opts);
+    if (glbMesh) return glbMesh;
+    // 缓存未命中：后台拉取（加载完由调用方/Showroom 重绘），先给程序化兜底
+    if (typeof glbFetch === 'function') glbFetch(carDef, envMap, opts).catch(() => null);
+  }
+  return buildCarMeshProcedural(carDef, envMap, opts);
+}
+
+function buildCarMeshProcedural(carDef, envMap, opts) {
+  opts = opts || {};
+  const cfg = BODY_CFG[carDef.body] || BODY_CFG[CAR_FALLBACK_BODY] || BODY_CFG.coupe;
   const g = new THREE.Group();
   const L = cfg.len, W = cfg.wid, hl = L / 2;
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  const bodyMat = new THREE.MeshPhysicalMaterial({
     color: carDef.color, metalness: 0.72, roughness: 0.24, envMap, envMapIntensity: 1.1,
+    clearcoat: 0.8, clearcoatRoughness: 0.15,
   });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x0b0f16, metalness: 0.95, roughness: 0.09, envMap, envMapIntensity: 1.5,
+  // 玻璃：高档画质开 transmission 透射，中低档回退金属感，避免低配设备开销过大
+  const glassGlass = typeof QUALITY !== 'undefined' && QUALITY >= 2;
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0b0f16,
+    metalness: glassGlass ? 0.0 : 0.95,
+    roughness: glassGlass ? 0.05 : 0.09,
+    envMap, envMapIntensity: 1.5,
+    transmission: glassGlass ? 1.0 : 0,
+    thickness: glassGlass ? 0.5 : 0,
+    transparent: glassGlass,
   });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.94, metalness: 0.0 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.95, metalness: 0.0 });
   const rimMat = new THREE.MeshStandardMaterial({ color: carDef.rim || 0xbfc4cc, metalness: 0.98, roughness: 0.18, envMap });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x14161b, roughness: 0.6, metalness: 0.5 });
 
@@ -2047,51 +3122,6 @@ function buildCarMesh(carDef, envMap, opts) {
   g.userData = { wheels, cfg, body, flames, shadow, headMat, tailMat };
   return g;
 }
-/* ============================================================
-   比赛：输入 / 物理 / AI / 相机 / 主循环
-   ============================================================ */
-TEX.road = makeRoadTexture();
-TEX.glow = makeGlowTexture();
-TEX.shadow = canvasTex(128, 128, (g, W, H) => {
-  const grd = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2);
-  grd.addColorStop(0, 'rgba(0,0,0,0.85)');
-  grd.addColorStop(0.55, 'rgba(0,0,0,0.55)');
-  grd.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grd; g.fillRect(0, 0, W, H);
-});
-
-/* ---------------- 输入 ---------------- */
-const Input = {
-  keys: Object.create(null),
-  steer: 0, steerT: 0, throttle: 0, brake: 0, handbrake: false, nitro: false,
-  onKey: null,
-  init() {
-    window.addEventListener('keydown', e => {
-      const k = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
-      if (!this.keys[k] && this.onKey) this.onKey(k);
-      this.keys[k] = true;
-    });
-    window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
-    window.addEventListener('blur', () => { this.keys = Object.create(null); });
-  },
-  update(dt) {
-    const k = this.keys;
-    const L = k['a'] || k['arrowleft'] ? 1 : 0;
-    const R = k['d'] || k['arrowright'] ? 1 : 0;
-    // steer 正值对应屏幕上向左打方向（与 heading 增量同向）
-    const dir = SAVE.settings.invert ? -1 : 1;
-    this.steerT = (L - R) * dir;
-    const sens = SAVE.settings.sens || 1;
-    // 回中比打方向更快，键盘松手后车头不继续拖尾
-    this.steer = damp(this.steer, this.steerT, (this.steerT === 0 ? 18 : 13) * sens, dt);
-    this.throttle = k['w'] || k['arrowup'] ? 1 : 0;
-    this.brake = k['s'] || k['arrowdown'] ? 1 : 0;
-    this.handbrake = !!(k[' ']);
-    this.nitro = !!(k['shift']);
-  },
-  reset() { this.steer = 0; this.steerT = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.nitro = false; },
-};
 
 /* ---------------- 车辆实体 ---------------- */
 class CarEntity {
@@ -2146,149 +3176,6 @@ class CarEntity {
     this.mesh.rotation.x = 0;
     this.mesh.rotation.z = 0;
   }
-}
-
-/* ---------------- 玩家 ---------------- */
-function updatePlayer(car, dt, input) {
-  const tr = car.track;
-  const perf = car.perf;
-  const topMS = perf.topSpeed / 3.6;
-
-  const fwd = new THREE.Vector3(Math.sin(car.heading), 0, Math.cos(car.heading));
-  const right = new THREE.Vector3(Math.cos(car.heading), 0, -Math.sin(car.heading));
-
-  let vLong = car.vel.dot(fwd);
-  let vLat = car.vel.dot(right);
-
-  const near = tr.nearest(car.pos.x, car.pos.z, car.trackHint);
-  car.trackHint = near.idx;
-  car.lateral = near.lateral;
-  const hw = tr.halfW;
-  const onRoad = Math.abs(near.lateral) < hw - 0.2;
-  car.onRoad = onRoad;
-  const surfaceGrip = onRoad ? 1 : 0.72;
-  const surfaceAcc = onRoad ? 1 : 0.78;
-
-  // 氮气
-  car.nitroOn = input.nitro && car.nos > 0.02 && vLong > 4;
-  if (car.nitroOn) car.nos = Math.max(0, car.nos - 0.30 * dt);
-  else car.nos = Math.min(1, car.nos + (0.10 / perf.nosCap) * dt);
-
-  const boosting = car.nitroOn;
-  const vmax = topMS * (boosting ? 1.16 : 1) * (onRoad ? 1 : 0.85);
-
-  // 纵向
-  const aMax = (27.8 / perf.accel100) * 1.15;
-  if (car.stallTimer > 0) car.stallTimer -= dt;
-  if (car.launchTimer > 0) car.launchTimer -= dt;
-  // 烧胎过热的起步打滑：油门几乎没反应
-  const throttle = car.stallTimer > 0 ? 0.06 : input.throttle;
-  if (throttle > 0) {
-    const t = clamp(vLong / vmax, 0, 1.2);
-    const curve = clamp(1 - Math.pow(t, 1.75), 0, 1.4);
-    vLong += aMax * curve * throttle * surfaceAcc * dt * (boosting ? 1.55 : 1) * (car.launchTimer > 0 ? 1.34 : 1);
-  }
-  if (input.brake > 0) {
-    if (vLong > 0.5) vLong -= (perf.brake + Math.abs(vLong) * 0.28) * dt;
-    else vLong -= 7.0 * dt;
-  }
-  if (throttle === 0 && input.brake === 0) vLong -= vLong * 0.38 * dt;
-  vLong -= vLong * 0.028 * dt;
-  vLong = clamp(vLong, -14, vmax);
-
-  // 转向
-  const speed01 = clamp(Math.abs(vLong) / Math.max(topMS, 1), 0, 1);
-  const gripFactor = clamp(Math.abs(vLong) / 4.5, 0, 1);
-  const steerRate = (1.55 + perf.grip * 0.30) * (1 - speed01 * 0.52);
-  const hb = input.handbrake ? 1 : 0;
-  const dir = vLong >= -0.5 ? 1 : -1;
-  // 车速 210 km/h 起过弯半径越来越大，漂移倍率实时跟着车速放大到 300 km/h 封顶；
-  // 倍率本身再走一层过渡，免得车速在 210 上下浮动时幅度忽大忽小
-  const overTop = Math.abs(vLong) * 3.6 - 210;
-  car.hbTopMix = damp(car.hbTopMix, overTop > 0 ? 1 : 0, 12, dt);
-  const hbSteer = DRIVE.hbSteer * (1 +
-    (DRIVE.hbTopBase + clamp(overTop / 90, 0, 1) * DRIVE.hbTopGain) * car.hbTopMix);
-  // 手刹的转向增益与抓地损失都渐变过去，避免一按就"拉向一边"
-  car.hbMix = damp(car.hbMix, hb, DRIVE.hbRamp, dt);
-  car.heading += input.steer * steerRate * gripFactor * dt * dir * (1 + (hbSteer - 1) * car.hbMix);
-
-  // 横向抓地
-  const gripCoef = lerp(7.2 + perf.grip * 2.4, DRIVE.hbGrip, car.hbMix) * surfaceGrip;
-  vLat *= Math.exp(-gripCoef * dt);
-  car.drift = clamp(Math.abs(vLat) / 7, 0, 1);
-  if (car.stallTimer > 0) car.drift = Math.max(car.drift, 0.7);
-
-  const nfwd = new THREE.Vector3(Math.sin(car.heading), 0, Math.cos(car.heading));
-  const nright = new THREE.Vector3(Math.cos(car.heading), 0, -Math.sin(car.heading));
-  car.vel.copy(nfwd).multiplyScalar(vLong).addScaledVector(nright, vLat);
-
-  // 位移
-  car.pos.addScaledVector(car.vel, dt);
-
-  // 护栏碰撞
-  const limit = hw + 1.05;
-  const after = tr.nearest(car.pos.x, car.pos.z, car.trackHint);
-  car.trackHint = after.idx;
-  if (Math.abs(after.lateral) > limit) {
-    const over = Math.abs(after.lateral) - limit;
-    const sgn = Math.sign(after.lateral);
-    car.pos.x -= after.sm.n.x * over * sgn;
-    car.pos.z -= after.sm.n.z * over * sgn;
-    const vn = car.vel.x * after.sm.n.x + car.vel.z * after.sm.n.z;
-    if (vn * sgn > 0) {
-      car.vel.x -= after.sm.n.x * vn * 1.45;
-      car.vel.z -= after.sm.n.z * vn * 1.45;
-      car.vel.multiplyScalar(0.88);
-      if (Math.abs(vn) > 3 && typeof onImpact === 'function') onImpact(Math.abs(vn));
-    }
-    car.lateral = Math.sign(after.lateral) * limit;
-  }
-
-  // 贴地
-  const s0 = tr.sampleAt(after.idx), s1 = tr.sampleAt(after.idx + 1);
-  const along = (car.pos.x - s0.p.x) * s0.t.x + (car.pos.z - s0.p.z) * s0.t.z;
-  const segLen = Math.hypot(s1.p.x - s0.p.x, s1.p.z - s0.p.z) || 1;
-  const f = clamp(along / segLen, 0, 1);
-  const groundY = lerp(s0.p.y, s1.p.y, f);
-  car.pos.y = damp(car.pos.y, groundY, 22, dt);
-
-  // 姿态
-  const sA = tr.sampleAt(after.idx + 3), sB = tr.sampleAt(after.idx - 3);
-  const pitchTarget = Math.atan2(sA.p.y - sB.p.y, 18);
-  car.pitch = damp(car.pitch, pitchTarget, 8, dt);
-  const rollTarget = input.steer * clamp(Math.abs(vLong) / 40, 0, 1) * 0.075 - vLat * 0.006;
-  car.roll = damp(car.roll, rollTarget, 9, dt);
-
-  // 圈程
-  const tNow = after.idx / tr.total;
-  if (car.prevT > 0.75 && tNow < 0.25) car.lap++;
-  else if (car.prevT < 0.25 && tNow > 0.75) car.lap--;
-  car.prevT = tNow;
-
-  car.topSpeedSeen = Math.max(car.topSpeedSeen, car.speedKmh);
-  car.wheelSpin += (vLong / 0.35) * dt;
-
-  // 应用变换
-  const m = car.mesh;
-  m.position.copy(car.pos);
-  m.rotation.order = 'YXZ';
-  m.rotation.y = car.heading;
-  m.rotation.x = -car.pitch;
-  m.rotation.z = car.roll;
-  const ud = m.userData;
-  if (ud.wheels) {
-    for (const w of ud.wheels) {
-      w.rotation.x = car.wheelSpin;
-      if (w.userData.front) w.rotation.y = input.steer * 0.42;
-    }
-  }
-  if (ud.flames) ud.flames.forEach(fl => {
-    fl.visible = boosting;
-    if (boosting) fl.scale.setScalar(0.8 + Math.random() * 0.55);
-  });
-  if (ud.tailMat) ud.tailMat.emissiveIntensity = input.brake > 0 ? 3.2 : (car.world.theme.night ? 2.0 : 1.0);
-
-  return { near, speed01, vLong };
 }
 
 /* ---------------- AI 对手 ---------------- */
@@ -2361,61 +3248,6 @@ class Rival {
   }
   dispose() { this.world.scene.remove(this.mesh); }
 }
-
-/* ---------------- 相机 ---------------- */
-/* 第三人称相机可调参数（手机端会调窄、调近） */
-const CAM = {
-  fov: 60, fovSpeed: 13, fovBoost: 5,
-  back: 7.4, backSpeed: 1.5, backBoost: 0.9,
-  height: 3.05, heightSpeed: 0.45,
-  look: 7, lookSpeed: 12, lookY: 1.35,
-  resetBack: 8, resetHeight: 3.2,
-};
-
-/* 手刹漂移：hbSteer = 手刹时的转向倍率（漂移最大幅度），hbGrip = 手刹时的横向抓地系数，
-   hbRamp = 倍率/抓地从普通到漂移状态的过渡速度（越大越骤），
-   hbTopBase = 车速 210 km/h 以上立即多给的漂移倍率，hbTopGain = 210→300 km/h 区间继续渐增的部分 */
-const DRIVE = { hbSteer: 1.42, hbGrip: 0.8, hbRamp: 40, hbTopBase: 0.06, hbTopGain: 0.10 };
-
-const CameraRig = {
-  camera: new THREE.PerspectiveCamera(62, 1, 0.4, 2400),
-  lookAt: new THREE.Vector3(),
-  shake: 0,
-  init() {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
-  },
-  reset(car) {
-    const f = car.forward();
-    this.camera.position.copy(car.pos).addScaledVector(f, -CAM.resetBack).add(new THREE.Vector3(0, CAM.resetHeight, 0));
-    this.lookAt.copy(car.pos);
-  },
-  update(dt, car, speed01, boosting) {
-    const f = car.forward();
-    const cam = this.camera;
-    this.shake = Math.max(0, this.shake - dt * 3.2);
-    const back = CAM.back + speed01 * CAM.backSpeed + (boosting ? CAM.backBoost : 0);
-    const height = CAM.height + speed01 * CAM.heightSpeed;
-    const target = car.pos.clone().addScaledVector(f, -back).add(new THREE.Vector3(0, height, 0));
-    // 上坡时抬高相机避免穿地
-    const groundAhead = car.pos.y;
-    target.y = Math.max(target.y, groundAhead + 1.4);
-    cam.position.lerp(target, 1 - Math.exp(-7.5 * dt));
-    const look = car.pos.clone().addScaledVector(f, CAM.look + speed01 * CAM.lookSpeed).add(new THREE.Vector3(0, CAM.lookY, 0));
-    this.lookAt.lerp(look, 1 - Math.exp(-9 * dt));
-    cam.up.set(0, 1, 0);
-    cam.lookAt(this.lookAt);
-    const fov = CAM.fov + speed01 * CAM.fovSpeed + (boosting ? CAM.fovBoost : 0);
-    cam.fov = damp(cam.fov, fov, 4, dt);
-    if (this.shake > 0.001) {
-      const s = this.shake;
-      cam.position.x += (Math.random() - 0.5) * s * 0.9;
-      cam.position.y += (Math.random() - 0.5) * s * 0.6;
-      cam.rotateZ((Math.random() - 0.5) * s * 0.04);
-    }
-    cam.updateProjectionMatrix();
-  },
-};
 
 /* ---------------- 漂移 / 烧胎特效 ---------------- */
 const DriftFX = {
@@ -2676,524 +3508,1145 @@ const GhostFX = {
     this.world = null;
   },
 };
-
-/* ---------------- 展示台（菜单里的 3D 车） ---------------- */
-const Showroom = {
-  scene: null, camera: null, car: null, t: 0, ready: false,
-  init() {
-    const s = new THREE.Scene();
-    s.background = new THREE.Color(0x070810);
-    s.fog = new THREE.FogExp2(0x070810, 0.045);
-    const cam = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 200);
-    cam.position.set(5.6, 2.4, 6.6);
-    cam.lookAt(0, 0.62, 0);
-
-    const amb = new THREE.HemisphereLight(0x8899cc, 0x101018, 0.7);
-    s.add(amb);
-    const key = new THREE.DirectionalLight(0xffe6cc, 2.0); key.position.set(5, 8, 4); s.add(key);
-    const rim = new THREE.DirectionalLight(0x4fc8ff, 2.2); rim.position.set(-6, 4, -5); s.add(rim);
-    const fill = new THREE.PointLight(0xff6a1a, 14, 30, 2); fill.position.set(0, 1.2, 7); s.add(fill);
-
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(9, 64),
-      new THREE.MeshStandardMaterial({ color: 0x0e1018, roughness: 0.32, metalness: 0.65 })
-    );
-    floor.rotation.x = -Math.PI / 2;
-    s.add(floor);
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(3.35, 3.5, 96),
-      new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.01;
-    s.add(ring);
-    const grid = new THREE.GridHelper(18, 36, 0x223044, 0x161c28);
-    grid.position.y = 0.005;
-    s.add(grid);
-
-    this.scene = s; this.camera = cam;
-    this.env = makeEnvMap(THEMES.city);
-    this.ready = true;
-  },
-  setCar(carDef) {
-    if (!this.ready) this.init();
-    if (this.car) { this.scene.remove(this.car); this.car = null; }
-    const mesh = buildCarMesh(carDef, this.env, { night: false });
-    mesh.position.set(0, 0, 0);
-    mesh.rotation.y = Math.PI * 0.15;
-    this.scene.add(mesh);
-    this.car = mesh;
-    this.t = 0;
-  },
-  offset: 1.4,
-  update(dt) {
-    if (!this.car) return;
-    this.t += dt;
-    this.car.rotation.y = Math.PI * 0.15 + Math.sin(this.t * 0.35) * 0.35;
-    const cam = this.camera;
-    const a = Math.sin(this.t * 0.22) * 0.55;
-    const ox = this.offset || 1.4;
-    cam.position.set(6.0 * Math.cos(a) + ox, 2.15 + Math.sin(this.t * 0.4) * 0.14, 7.2 * Math.sin(a) + 5.6);
-    cam.lookAt(ox * 0.82, 0.66, 0);
-    this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
-  },
-  render() { renderer.render(this.scene, this.camera); },
-};
 /* ============================================================
-   比赛管理 / HUD / 主循环
+   极速狂飙 ASPHALT RUSH — physics 模块
+   玩家车辆物理更新（拆分自 03_race.js，逻辑保持原样）
    ============================================================ */
-function flashScreen(strength, color) {
-  const el = $('#flash');
-  el.style.background = color || '#fff';
-  el.style.transition = 'none';
-  el.style.opacity = strength;
-  requestAnimationFrame(() => {
-    el.style.transition = 'opacity .5s ease-out';
-    el.style.opacity = 0;
+
+/* ---------------- 玩家 ---------------- */
+function updatePlayer(car, dt, input) {
+  const tr = car.track;
+  const perf = car.perf;
+  const topMS = perf.topSpeed / 3.6;
+
+  const fwd = new THREE.Vector3(Math.sin(car.heading), 0, Math.cos(car.heading));
+  const right = new THREE.Vector3(Math.cos(car.heading), 0, -Math.sin(car.heading));
+
+  let vLong = car.vel.dot(fwd);
+  let vLat = car.vel.dot(right);
+
+  const near = tr.nearest(car.pos.x, car.pos.z, car.trackHint);
+  car.trackHint = near.idx;
+  car.lateral = near.lateral;
+  const hw = tr.halfW;
+  const onRoad = Math.abs(near.lateral) < hw - 0.2;
+  car.onRoad = onRoad;
+  const surfaceGrip = onRoad ? 1 : 0.72;
+  const surfaceAcc = onRoad ? 1 : 0.78;
+
+  // 氮气
+  car.nitroOn = input.nitro && car.nos > 0.02 && vLong > 4;
+  if (car.nitroOn) car.nos = Math.max(0, car.nos - 0.30 * dt);
+  else car.nos = Math.min(1, car.nos + (0.10 / perf.nosCap) * dt);
+
+  const boosting = car.nitroOn;
+  const vmax = topMS * (boosting ? 1.16 : 1) * (onRoad ? 1 : 0.85);
+
+  // 纵向
+  const aMax = (27.8 / perf.accel100) * 1.15;
+  if (car.stallTimer > 0) car.stallTimer -= dt;
+  if (car.launchTimer > 0) car.launchTimer -= dt;
+  // 烧胎过热的起步打滑：油门几乎没反应
+  const throttle = car.stallTimer > 0 ? 0.06 : input.throttle;
+  if (throttle > 0) {
+    const t = clamp(vLong / vmax, 0, 1.2);
+    const curve = clamp(1 - Math.pow(t, 1.75), 0, 1.4);
+    vLong += aMax * curve * throttle * surfaceAcc * dt * (boosting ? 1.55 : 1) * (car.launchTimer > 0 ? 1.34 : 1);
+  }
+  if (input.brake > 0) {
+    if (vLong > 0.5) vLong -= (perf.brake + Math.abs(vLong) * 0.28) * dt;
+    else vLong -= 7.0 * dt;
+  }
+  if (throttle === 0 && input.brake === 0) vLong -= vLong * 0.38 * dt;
+  vLong -= vLong * 0.028 * dt;
+  vLong = clamp(vLong, -14, vmax);
+
+  // 转向
+  const speed01 = clamp(Math.abs(vLong) / Math.max(topMS, 1), 0, 1);
+  const gripFactor = clamp(Math.abs(vLong) / 4.5, 0, 1);
+  const steerRate = (1.55 + perf.grip * 0.30) * (1 - speed01 * 0.52);
+  const hb = input.handbrake ? 1 : 0;
+  const dir = vLong >= -0.5 ? 1 : -1;
+  // 车速 210 km/h 起过弯半径越来越大，漂移倍率实时跟着车速放大到 300 km/h 封顶；
+  // 倍率本身再走一层过渡，免得车速在 210 上下浮动时幅度忽大忽小
+  const overTop = Math.abs(vLong) * 3.6 - 210;
+  car.hbTopMix = damp(car.hbTopMix, overTop > 0 ? 1 : 0, 12, dt);
+  const hbSteer = DRIVE.hbSteer * (1 +
+    (DRIVE.hbTopBase + clamp(overTop / 90, 0, 1) * DRIVE.hbTopGain) * car.hbTopMix);
+  // 手刹的转向增益与抓地损失都渐变过去，避免一按就"拉向一边"
+  car.hbMix = damp(car.hbMix, hb, DRIVE.hbRamp, dt);
+  car.heading += input.steer * steerRate * gripFactor * dt * dir * (1 + (hbSteer - 1) * car.hbMix);
+
+  // 横向抓地
+  const gripCoef = lerp(7.2 + perf.grip * 2.4, DRIVE.hbGrip, car.hbMix) * surfaceGrip;
+  vLat *= Math.exp(-gripCoef * dt);
+  car.drift = clamp(Math.abs(vLat) / 7, 0, 1);
+  if (car.stallTimer > 0) car.drift = Math.max(car.drift, 0.7);
+
+  const nfwd = new THREE.Vector3(Math.sin(car.heading), 0, Math.cos(car.heading));
+  const nright = new THREE.Vector3(Math.cos(car.heading), 0, -Math.sin(car.heading));
+  car.vel.copy(nfwd).multiplyScalar(vLong).addScaledVector(nright, vLat);
+
+  // 位移
+  car.pos.addScaledVector(car.vel, dt);
+
+  // 护栏碰撞
+  const limit = hw + 1.05;
+  const after = tr.nearest(car.pos.x, car.pos.z, car.trackHint);
+  car.trackHint = after.idx;
+  if (Math.abs(after.lateral) > limit) {
+    const over = Math.abs(after.lateral) - limit;
+    const sgn = Math.sign(after.lateral);
+    car.pos.x -= after.sm.n.x * over * sgn;
+    car.pos.z -= after.sm.n.z * over * sgn;
+    const vn = car.vel.x * after.sm.n.x + car.vel.z * after.sm.n.z;
+    if (vn * sgn > 0) {
+      car.vel.x -= after.sm.n.x * vn * 1.45;
+      car.vel.z -= after.sm.n.z * vn * 1.45;
+      car.vel.multiplyScalar(0.88);
+      if (Math.abs(vn) > 3 && typeof onImpact === 'function') onImpact(Math.abs(vn));
+    }
+    car.lateral = Math.sign(after.lateral) * limit;
+  }
+
+  // 贴地
+  const s0 = tr.sampleAt(after.idx), s1 = tr.sampleAt(after.idx + 1);
+  const along = (car.pos.x - s0.p.x) * s0.t.x + (car.pos.z - s0.p.z) * s0.t.z;
+  const segLen = Math.hypot(s1.p.x - s0.p.x, s1.p.z - s0.p.z) || 1;
+  const f = clamp(along / segLen, 0, 1);
+  const groundY = lerp(s0.p.y, s1.p.y, f);
+  car.pos.y = damp(car.pos.y, groundY, 22, dt);
+
+  // 姿态
+  const sA = tr.sampleAt(after.idx + 3), sB = tr.sampleAt(after.idx - 3);
+  const pitchTarget = Math.atan2(sA.p.y - sB.p.y, 18);
+  car.pitch = damp(car.pitch, pitchTarget, 8, dt);
+  const rollTarget = input.steer * clamp(Math.abs(vLong) / 40, 0, 1) * 0.075 - vLat * 0.006;
+  car.roll = damp(car.roll, rollTarget, 9, dt);
+
+  // 圈程
+  const tNow = after.idx / tr.total;
+  if (car.prevT > 0.75 && tNow < 0.25) car.lap++;
+  else if (car.prevT < 0.25 && tNow > 0.75) car.lap--;
+  car.prevT = tNow;
+
+  car.topSpeedSeen = Math.max(car.topSpeedSeen, car.speedKmh);
+  car.wheelSpin += (vLong / 0.35) * dt;
+
+  // 应用变换
+  const m = car.mesh;
+  m.position.copy(car.pos);
+  m.rotation.order = 'YXZ';
+  m.rotation.y = car.heading;
+  m.rotation.x = -car.pitch;
+  m.rotation.z = car.roll;
+  const ud = m.userData;
+  if (ud.wheels) {
+    for (const w of ud.wheels) {
+      w.rotation.x = car.wheelSpin;
+      if (w.userData.front) w.rotation.y = input.steer * 0.42;
+    }
+  }
+  if (ud.flames) ud.flames.forEach(fl => {
+    fl.visible = boosting;
+    if (boosting) fl.scale.setScalar(0.8 + Math.random() * 0.55);
   });
+  if (ud.tailMat) ud.tailMat.emissiveIntensity = input.brake > 0 ? 3.2 : (car.world.theme.night ? 2.0 : 1.0);
+
+  return { near, speed01, vLong };
+}
+// ============================================================
+// network 模块：多人联机（整体迁移自 07_lan.js，内容保持原样）
+// ============================================================
+/* ============================================================
+   多人联机：服务器中转（WebSocket）
+   - 房主创建房间拿到 4 位房间号，好友输入房间号即可加入
+   - 所有状态经服务器广播，无需同一 Wi-Fi、无需交换邀请码
+   - 服务器地址由 config.js / 页面 URL ?server= 决定，见 SERVER_URL
+   ============================================================ */
+const LAN_MAPS = [
+  { id: 'lan-hill', name: '雾岭盘山', sub: '山道 · 弯多坡陡', type: 'mountain', theme: 'dawn',
+    laps: 2, rivals: 0, diff: 1, seed: 131, rx: 520, rz: 450, wob: 0.34, hill: 20, width: 13,
+    pts: 30, harm: [4, 7, 11], noBuild: true, reward: 0, lan: true },
+  { id: 'lan-hwy', name: '极昼长直', sub: '高速 · 长直线', type: 'highway', theme: 'coast',
+    laps: 3, rivals: 0, diff: 1, seed: 151, rx: 900, rz: 250, wob: 0.05, hill: 3.2, width: 20,
+    pts: 16, harm: [3, 5, 7], reward: 0, lan: true },
+  { id: 'lan-city', name: '霓虹长街', sub: '城市 · 弯直均衡', type: 'city', theme: 'city',
+    laps: 2, rivals: 0, diff: 1, seed: 171, rx: 680, rz: 520, wob: 0.18, hill: 9, width: 16,
+    pts: 20, harm: [3, 6, 9], reward: 0, lan: true },
+];
+LAN_MAPS.forEach(m => { LEVEL_BY_ID[m.id] = m; });
+const LAN_MAP_BY_ID = {};
+LAN_MAPS.forEach(m => { LAN_MAP_BY_ID[m.id] = m; });
+
+/* ---------------- 软防作弊参数 ---------------- */
+// 服务器只做消息转发不做物理权威，各端自己跑物理；位置/圈数按物理上限软校正，
+// 不可能的完赛成绩不进排行榜，不踢人也不断线。
+const LAN_GUARD = {
+  maxTop: Math.max.apply(null, CARS.map(c => c.top)),  // 全场最快车速 km/h
+  speedSlack: 1.2,    // 氮气 1.16 + 弹射/下坡余量
+  jumpSlack: 10,      // 单包额外允许的位移（米），吃掉网络抖动
+  teleport: 60,       // 超过它按“复位/瞬移”处理
+  hardJump: 160,      // 超过它一律不认（复位也到不了那么远）
+  teleportBurst: 3,   // 窗口内允许的瞬移次数
+  teleportWindow: 15, // 秒
+  lapSlack: 1.0,      // 单圈时间下限外的宽容（秒）
+  clockSlack: 45,     // 房主计时与客人自报完赛时间的允许偏差（秒）
+};
+
+/* ---------------- 小工具 ---------------- */
+// 昵称来自网络，进 DOM 前一律转义
+function lanEsc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function lanShortAngle(from, to) {
+  let d = to - from;
+  while (d > Math.PI) d -= TAU;
+  while (d < -Math.PI) d += TAU;
+  return d;
+}
+function lanGridSlot(i, total) {
+  const row = Math.floor(i / 2), col = i % 2;
+  return { t: 1 - (row + 1) * 0.0055, lane: col === 0 ? -3.3 : 3.3 };
+}
+function lanNameSprite(text) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  const label = String(text || '').slice(0, 10);
+  g.font = '700 32px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = Math.min(240, g.measureText(label).width + 26);
+  g.fillStyle = 'rgba(6,8,12,.6)';
+  g.fillRect((256 - w) / 2, 10, w, 44);
+  g.fillStyle = '#fff';
+  g.fillText(label, 128, 33);
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(3.6, 0.9, 1);
+  return sp;
 }
 
-const Game = {
-  mode: 'menu',
-  world: null,
-  player: null,
-  rivals: [],
-  all: [],
-  state: 'idle',
-  level: null,
-  time: 0,
-  countdown: 0,
-  cdShown: -1,
-  pos: 1,
-  finishInfo: null,
-  last: 0,
-  acc: 0,
-  frame: 0,
-  paused: false,
-  hudDirty: true,
-  els: {},
+/* ---------------- 服务器地址 ---------------- */
+// 优先 ?server= 参数（方便本地联调），其次 window.RUSH_SERVER（config.js 里改），
+// 都没配就用当前页面同源 ws(s)://host —— 网页和服务器同机部署时无需配置。
+function lanServerUrl() {
+  try {
+    const q = new URLSearchParams(location.search).get('server');
+    if (q) return q;
+  } catch (_) {}
+  if (typeof window !== 'undefined' && window.RUSH_SERVER) return window.RUSH_SERVER;
+  if (typeof location !== 'undefined' && location.host && /^https?:/.test(location.protocol)) {
+    return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  }
+  return 'ws://127.0.0.1:8080';
+}
 
-  init() {
-    this.els = {
-      hud: $('#hud'), lap: $('#hud-lap'), pos: $('#hud-pos'), time: $('#hud-time'),
-      best: $('#hud-best'), event: $('#hud-event'), nos: $('#nos-fill'),
-      speedo: $('#speedo'), minimap: $('#minimap'), cd: $('#countdown'),
-      wrongway: $('#wrongway'), hint: $('#hint'),
-      burn: $('#burnout'), burnFill: $('#burn-fill'), burnState: $('#burn-state'),
-    };
-    this.speedoCtx = this.els.speedo.getContext('2d');
-    this.miniCtx = this.els.minimap.getContext('2d');
-    CameraRig.init();
-    Input.init();
-    Input.onKey = (k) => {
-      if (k === 'escape') {
-        if (this.mode === 'race' && this.state !== 'finished') this.togglePause();
-        else if (this.paused) this.togglePause();
-      }
-      if (this.mode !== 'race' || this.state === 'finished' || this.paused) return;
-      if (k === 'r' && this.player && this.state === 'running') this.respawn();
-    };
-    requestAnimationFrame(t => this.loop(t));
+/* ---------------- 多人联机主体 ---------------- */
+const LAN = {
+  myId: 'p' + Math.random().toString(36).slice(2, 9),
+  maxPlayers: 4,
+  role: '',            // '' | 'host' | 'guest'
+  active: false,
+  ws: null,
+  roomId: '',
+  players: [],         // [{ id, name, car }]，房主排第一
+  ghosts: [],
+  raceWorld: null,
+  mapId: 'lan-hill',
+  boardMap: 'lan-hill',
+  acc: 0,
+  snap: 0.1,
+  closing: false,
+  lenCache: {},
+  raceStartAt: 0,
+  _queue: [],          // 连接建立前要发的消息
+  _reconnectTries: 0,
+  _status: 'idle',     // idle | connecting | connected | error
+  pausedByHost: false, // 被房主暂停（成员端，不能私自继续）
+  memberPaused: null,  // 房主端：哪个成员暂停中 {id,name}
+  _last: null,         // 上次上报的状态，用于死区去重
+
+  /* ---------- 昵称与排行（存档） ---------- */
+  nick() { return (SAVE.lan && SAVE.lan.nick) || ''; },
+  setNick(v) {
+    SAVE.lan.nick = String(v || '').trim().slice(0, 10);
+    persist();
+    if (this.active || this._status === 'connected') this._sendRaw({
+      t: 'profile', id: this.myId, name: this.nick(), car: SAVE.current,
+    });
+  },
+  requireNick() {
+    if (this.nick()) return true;
+    toast('先设置昵称');
+    const input = $('#lan-nick');
+    if (input) input.focus();
+    return false;
+  },
+  board(mapId) { return (SAVE.lan.board && SAVE.lan.board[mapId]) || []; },
+
+  /* ---------- 成绩与位置校验 ---------- */
+  maxMS() { return LAN_GUARD.maxTop / 3.6 * LAN_GUARD.speedSlack; },
+  trackLen(mapId) {
+    if (this.lenCache[mapId] != null) return this.lenCache[mapId];
+    const lv = LAN_MAP_BY_ID[mapId];
+    let len = 0;
+    if (lv) { try { len = new Track(lv).length; } catch (_) { len = 0; } }
+    this.lenCache[mapId] = len;
+    return len;
+  },
+  minTime(mapId) {
+    const lv = LAN_MAP_BY_ID[mapId];
+    const len = lv ? this.trackLen(mapId) : 0;
+    if (!lv || !len) return 0;
+    const laps = Math.max(1, lv.laps - 1);   // 发车那次越线只是开始计圈
+    return len * laps / this.maxMS();
+  },
+  sanitizeTime(mapId, time) {
+    if (!LAN_MAP_BY_ID[mapId]) return null;
+    const t = Number(time);
+    if (!isFinite(t) || t <= 0) return null;
+    const floor = this.minTime(mapId);
+    if (floor && t < floor) return null;
+    return Math.round(t * 100) / 100;
+  },
+  bestOf(mapId) {
+    const list = this.board(mapId);
+    let best = null;
+    for (const e of list) if (best == null || e.time < best) best = e.time;
+    return best;
+  },
+  addEntry(mapId, e) {
+    if (!LAN_MAP_BY_ID[mapId]) return;
+    const time = this.sanitizeTime(mapId, e && e.time);
+    if (time == null) return;
+    const name = String(e.name || '玩家').slice(0, 12);
+    const car = String(e.car || '').slice(0, 16);
+    const list = SAVE.lan.board[mapId] || (SAVE.lan.board[mapId] = []);
+    const old = list.filter(x => x.name === name)[0];
+    if (old) {
+      if (time < old.time) { old.time = time; old.car = car; old.ts = Date.now(); }
+    } else {
+      list.push({ name, time, car, ts: Date.now() });
+    }
+    list.sort((a, b) => a.time - b.time);
+    if (list.length > 20) list.length = 20;
+    persist();
+  },
+  mergeBoard(board) {
+    if (!board || typeof board !== 'object') return;
+    for (const id in board) {
+      if (!LAN_MAP_BY_ID[id] || !Array.isArray(board[id])) continue;
+      board[id].slice(0, 20).forEach(e => this.addEntry(id, e));
+    }
+    const el = $('#screen-lanboard');
+    if (el && !el.classList.contains('hidden')) this.renderBoard();
+    if (Game.mode === 'race' && Game.lanMode) this.refreshRaceBest();
+  },
+  refreshRaceBest() {
+    if (Game.level) $('#hud-best').textContent = '最佳 ' + fmtTime(this.bestOf(Game.level.id));
   },
 
-  /* ---------- 关卡 ---------- */
-  start(levelId, opts) {
-    const lv = LEVEL_BY_ID[levelId];
-    if (!lv) return;
-    const lan = !!(opts && opts.lan);
-    const fun = !!(opts && opts.fun);
-    AudioX.init();
-    this.teardown();
-    this.level = lv;
-    this.lanMode = lan;
-    this.funMode = fun;
-    if (fun) Fun.checkDay();
-    const world = new World(lv);
-    this.world = world;
-    DriftFX.init(world);
-
-    const perf = perfOf(SAVE.current);
-    const def = CAR_BY_ID[SAVE.current];
-    const mesh = buildCarMesh(def, world.envMap, { night: world.theme.night });
-    world.scene.add(mesh);
-    const player = new CarEntity(world, def, perf, mesh);
-    player.nos = 1;
-    this.player = player;
-    // 发车：单人赛玩家最后一位；多人赛按入房顺序从后往前排
-    const total = lan ? Math.max(1, LAN.players.length) : lv.rivals + 1;
-    const slots = [];
-    for (let i = 0; i < total; i++) {
-      const row = Math.floor(i / 2), col = i % 2;
-      slots.push({ t: 1 - (row + 1) * 0.0055, lane: col === 0 ? -3.3 : 3.3 });
+  /* ---------- 进入 / 离开 ---------- */
+  refreshHub() {
+    const input = $('#lan-nick');
+    if (input && input.value !== this.nick()) input.value = this.nick();
+    if (input && !input._bound) {
+      input._bound = true;
+      input.addEventListener('input', () => this.setNick(input.value));
     }
-    const pSlot = slots[lan ? clamp(total - 1 - Math.max(0, LAN.myIndex()), 0, total - 1) : slots.length - 1];
-    player.placeAt(pSlot.t, pSlot.lane);
-    player.lap = 0;
+    this._renderConnState();
+  },
 
-    // 对手
-    this.rivals = [];
-    if (lan) {
-      LAN.spawnGhosts(world, slots);
-      this.all = [player].concat(LAN.ghosts);
-    } else {
-      const pool = CARS.filter(c => c.id !== SAVE.current);
-      const base = 150 + lv.diff * 62;
-      for (let i = 0; i < lv.rivals; i++) {
-        const cd = pool[(i * 3 + lv.seed) % pool.length];
-        const rPerf = stockPerfOf(cd.id);
-        const r = new Rival(world, cd, rPerf, {
-          t: slots[i].t, lane: slots[i].lane,
-          maxSpeed: (base * (0.94 + i * 0.025) + rPerf.topSpeed * 0.10) / 3.6,
-        });
-        r.lap = 0;
-        this.rivals.push(r);
+  /* 建一条到服务器的 WebSocket，连上后自动入房 */
+  connect(roomId, role) {
+    this.reset();
+    this.role = role;
+    this.roomId = roomId;
+    this.active = true;
+    this._status = 'connecting';
+    this._queue = [];
+    this._renderConnState();
+    const url = lanServerUrl();
+    let ws;
+    try { ws = new WebSocket(url); } catch (_) { this._fail('服务器地址无效：' + url); return; }
+    this.ws = ws;
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      this._reconnectTries = 0;
+      this._status = 'connected';
+      this._sendRaw({
+        t: 'join', room: this.roomId, id: this.myId, name: this.nick(), car: SAVE.current,
+        host: this.role === 'host',
+      });
+      for (const m of this._queue) this._sendRaw(m);
+      this._queue = [];
+      this._renderConnState();
+    };
+    ws.onmessage = e => {
+      if (this.ws !== ws) return;
+      if (typeof e.data !== 'string' || e.data.length > 4000) return;
+      let m;
+      try { m = JSON.parse(e.data); } catch (_) { return; }
+      if (m && typeof m.t === 'string') this._onMsg(m);
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.closing || !this.active) return;
+      this._status = 'error';
+      this._renderConnState();
+      this.msg('与服务器断开，正在重连…');
+      const delay = Math.min(8000, 600 * Math.pow(1.6, this._reconnectTries++));
+      setTimeout(() => {
+        if (this.active && !this.ws && !this.closing) this.connect(this.roomId, this.role);
+      }, delay);
+    };
+    ws.onerror = () => {
+      if (this.ws !== ws) return;
+      this._fail('连不上服务器：' + url);
+    };
+  },
+
+  _fail(text) {
+    this._status = 'error';
+    this.msg(text);
+    this._renderConnState();
+  },
+
+  createRoom() {
+    if (!this.requireNick()) return;
+    // 房间号由服务器分配；先连上再等服务端回 room 消息
+    this.connect('', 'host');
+    UI.goto('lanroom');
+    $('#lan-room-title').textContent = '创建房间中…';
+    this.msg('正在连接服务器…');
+  },
+
+  joinRoom() {
+    if (!this.requireNick()) return;
+    const input = $('#lan-join-code');
+    const code = (input ? input.value : '').replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z0-9]{4,8}$/.test(code)) { toast('请输入房间号'); if (input) input.focus(); return; }
+    this.connect(code, 'guest');
+    UI.goto('lanroom');
+    $('#lan-room-title').textContent = '加入房间 ' + code;
+    this.msg('正在连接房间 ' + code + '…');
+  },
+
+  reset() {
+    this.closing = true;
+    this._queue = [];
+    if (this.ws) {
+      try { this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null; } catch (_) {}
+      try { this.ws.close(); } catch (_) {}
+    }
+    this.ws = null;
+    this.closing = false;
+    this.players = [];
+    this.ghosts = [];
+    this.raceWorld = null;
+    this.roomId = '';
+    this.acc = 0;
+    this._status = 'idle';
+    this.pausedByHost = false;
+    this.memberPaused = null;
+    this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
+  },
+
+  leave() {
+    if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'leave', id: this.myId });
+    this.reset();
+    this.role = '';
+    this.active = false;
+    this.msg('');
+  },
+
+  _sendRaw(msg) {
+    if (!this.ws || this.ws.readyState !== 1) {
+      if (this.active && this.ws) this._queue.push(msg);
+      return;
+    }
+    try { this.ws.send(JSON.stringify(msg)); } catch (_) {}
+  },
+  broadcast(msg) { this._sendRaw(msg); },
+
+  _onMsg(m) {
+    switch (m.t) {
+      case 'room': {
+        // 服务器分配/确认了房间号
+        this.roomId = String(m.room || this.roomId).toUpperCase();
+        if (this.role === 'host') {
+          this._sendRaw({ t: 'meta', id: this.myId, maps: true });
+        }
+        break;
       }
-      this.all = [player, ...this.rivals];
-      for (const r of this.rivals) r.mesh.userData.wheels.forEach(w => { w.rotation.x = 0; });
-      GhostFX.init(world, this.rivals);
+      case 'roster': {
+        if (!Array.isArray(m.players)) return;
+        this.players = m.players.slice(0, this.maxPlayers)
+          .filter(p => p && typeof p.id === 'string')
+          .map(p => ({ id: p.id.slice(0, 16), name: String(p.name || '玩家').slice(0, 12),
+            car: CAR_BY_ID[p.car] ? p.car : CARS[0].id }));
+        this.syncGhosts();
+        this.refreshRoom();
+        break;
+      }
+      case 'state':
+        if (m.id === this.myId) return;
+        this.applyState(m);
+        break;
+      case 'start':
+        if (m.id === this.myId) return;
+        if (LAN_MAP_BY_ID[m.map]) {
+          Game.start(m.map, { lan: true });
+        }
+        break;
+      case 'restart':
+        if (m.id === this.myId) return;
+        if (LAN_MAP_BY_ID[m.map]) {
+          Game.start(m.map, { lan: true });
+        }
+        break;
+      case 'pause': {
+        if (m.id === this.myId) return;
+        if (m.host) {
+          // 房主的暂停指令：成员端自动跟随，标记来源防止私自继续
+          this.onHostPause(!!m.on);
+        } else if (this.role === 'host') {
+          // 成员的暂停上报：只给房主看提示，不强制全员
+          const nm = String(m.name || '成员');
+          if (m.on) { this.memberPaused = { id: m.id, name: nm }; toast(nm + ' 暂停了比赛'); }
+          else if (this.memberPaused && this.memberPaused.id === m.id) this.memberPaused = null;
+          this.renderPause();
+        }
+        break;
+      }
+      case 'raceover':
+        if (Array.isArray(m.order)) toast('全员完赛，最终排名已生成');
+        break;
+      case 'room_gone':
+        this.reset();
+        this.role = '';
+        this.active = false;
+        this.msg('房主已离开，房间已解散');
+        UI.goto('lan');
+        break;
+      case 'finish': {
+        if (m.id === this.myId) return;
+        const safe = this.sanitizeTime(m.map, m.time);
+        if (safe != null) this.addEntry(m.map, { name: m.name, time: safe, car: m.car });
+        break;
+      }
+      case 'board':
+        this.mergeBoard(m.board);
+        break;
+      case 'reject':
+        if (m.id === this.myId) toast('成绩未通过校验，未记入排行榜');
+        break;
+      case 'meta':
+        if (m.room) this.roomId = String(m.room).toUpperCase();
+        break;
+      case 'bye': {
+        this.players = this.players.filter(p => p.id !== m.id);
+        this.syncGhosts();
+        this.refreshRoom();
+        break;
+      }
+      case 'error':
+        this._fail(String(m.msg || '服务器拒绝了请求'));
+        if (this.active) { this.reset(); this.role = ''; this.active = false; UI.goto('lan'); }
+        break;
     }
+  },
 
-    this.mode = 'race';
-    this.state = 'burnout';
-    this.burnT = 2.8;
-    this.countdown = 3.6;
-    this.cdShown = -1;
-    player.burn = 0;
-    player.launch = '';
-    player.stallTimer = 0;
-    player.launchTimer = 0;
-    this.time = 0;
-    this.pos = total;
-    this.lapSeen = 0;
-    this.lapStart = 0;
-    this.bestLap = null;
-    this.finishInfo = null;
-    this.paused = false;
-    this.frame = 0;
+  /* ---------- 名单 ---------- */
+  _sendJoin() {
+    this._sendRaw({ t: 'join', room: this.roomId, id: this.myId, name: this.nick(), car: SAVE.current, host: this.role === 'host' });
+  },
+  myIndex() { return this.players.findIndex(p => p.id === this.myId); },
+  canStart() { return this.role === 'host' && this.players.length >= 2; },
 
-    CameraRig.reset(player);
-    MiniMap.build(world);
-    UI.hideAllScreens();   // 内部会关 HUD，必须排在 showHud(true) 之前
-    this.showHud(true);
-    this.els.event.textContent = lan ? '多人联机 · ' + lv.name : fun ? '娱乐计时 · ' + lv.name : lv.name;
-    const bestRun = lan ? LAN.bestOf(lv.id)
-      : fun ? (Fun.best(lv.id) || {}).run
-        : (SAVE.records[lv.id] || null);
-    this.els.best.textContent = '最佳 ' + fmtTime(bestRun);
-    this.els.hint.style.opacity = 1;
-    setTimeout(() => { this.els.hint.style.opacity = 0; }, 7000);
+  startRace() {
+    if (!this.canStart()) { toast('至少需要 2 名玩家'); return; }
+    this._sendRaw({ t: 'start', id: this.myId, map: this.mapId });
+    Game.start(this.mapId, { lan: true });
+  },
+
+  onFinish(t) {
+    const map = Game.level.id;
+    const safe = this.sanitizeTime(map, t);
+    if (safe == null) { toast('成绩未通过校验，未记入排行榜'); return; }
+    const entry = { name: this.nick(), time: safe, car: CAR_BY_ID[SAVE.current].name };
+    this.addEntry(map, entry);
+    this._sendRaw({ t: 'finish', id: this.myId, map, name: entry.name, time: safe, car: entry.car });
+    this._sendRaw({ t: 'board', id: this.myId, board: SAVE.lan.board });
+  },
+
+  /* ---------- 暂停同步（房主/成员） ---------- */
+  // 暂停/继续时调用：房主广播全员节奏，成员只上报给房主看
+  syncPause(on) {
+    if (this.role === 'host') {
+      this._sendRaw({ t: 'pause', id: this.myId, on: on, host: true });
+    } else {
+      this._sendRaw({ t: 'pause', id: this.myId, on: on });
+    }
+  },
+  // 收到房主的暂停指令：成员端直接跟随，不回调 togglePause（避免反向广播）
+  onHostPause(on) {
+    if (Game.state === 'finished') { this.pausedByHost = false; return; }
+    if (on) {
+      if (!Game.paused) {
+        Game.paused = true;
+        $('#pause').classList.remove('hidden');
+        $('#pause-event').textContent = Game.level ? Game.level.name : '';
+        Input.reset();
+        AudioX.silence();
+      }
+      this.pausedByHost = true;
+    } else if (this.pausedByHost) {
+      Game.paused = false;
+      $('#pause').classList.add('hidden');
+      this.pausedByHost = false;
+    }
+    this.renderPause();
+  },
+  // 暂停面板的联机专属区块：角色标识、状态文案、按钮可用性
+  renderPause() {
+    const box = $('#pause-lan');
+    if (!box) return;
+    const lan = this.active && Game.lanMode && Game.mode === 'race' && Game.level;
+    box.classList.toggle('hidden', !lan);
+    if (!lan) return;
+    const host = this.role === 'host';
+    $('#pause-lan-role').textContent = host ? '房主' : '成员';
+    let note;
+    if (host) {
+      note = this.memberPaused ? this.memberPaused.name + ' 暂停中'
+        : (Game.paused ? '已通知全员暂停' : '比赛进行中');
+    } else {
+      note = this.pausedByHost ? '等待房主继续'
+        : (Game.paused ? '已通知房主' : '比赛进行中');
+    }
+    $('#pause-lan-note').textContent = note;
+    const resume = $('#btn-resume'), restart = $('#btn-restart'), quit = $('#btn-quit');
+    if (host) {
+      resume.disabled = false; resume.textContent = '继续比赛';
+      restart.disabled = false; restart.textContent = '重新开始（全员）';
+      quit.textContent = '退出到房间';
+    } else {
+      resume.disabled = this.pausedByHost;
+      resume.textContent = this.pausedByHost ? '等待房主继续' : '继续比赛';
+      restart.disabled = true; restart.textContent = '只有房主能重开';
+      quit.textContent = '退出到房间';
+    }
+  },
+
+  /* ---------- 联机重开 / 退出 ---------- */
+  restartRace() {
+    if (this.role !== 'host') return;
+    const map = Game.level ? Game.level.id : this.mapId;
+    if (!LAN_MAP_BY_ID[map]) return;
+    this._sendRaw({ t: 'restart', id: this.myId, map });
+    Game.start(map, { lan: true });
+  },
+  quitRace() {
+    if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'leave', id: this.myId });
+    this.reset();
+    this.role = '';
+    this.active = false;
+    this.msg('');
     $('#pause').classList.add('hidden');
     $('#result').classList.add('hidden');
-    this.els.cd.className = '';
-    this.els.cd.textContent = '';
-    this.els.burn.classList.add('on');
-    this.els.burnFill.style.width = '0%';
-    this.els.burnState.textContent = '按住油门烧胎';
-    this.els.burnState.className = 'bt-state';
+    UI.goto('lanroom');
   },
 
-  teardown() {
-    DriftFX.dispose();
-    GhostFX.dispose();
-    if (typeof LAN !== 'undefined') LAN.clearGhosts();
-    if (this.world) {
-      // 移除车辆网格
-      if (this.player) this.world.scene.remove(this.player.mesh);
-      this.rivals.forEach(r => this.world.scene.remove(r.mesh));
-      this.world.dispose();
-      this.world = null;
-    }
-    this.player = null;
-    this.rivals = [];
-    this.all = [];
-    this.state = 'idle';
-    AudioX.silence();
+  /* ---------- 对手车（网络同步） ---------- */
+  spawnGhosts(world, slots) {
+    this.clearGhosts();
+    this.raceWorld = world;
+    const total = this.players.length;
+    this.players.forEach((pl, i) => {
+      if (pl.id === this.myId) return;
+      const slot = slots[clamp(total - 1 - i, 0, slots.length - 1)] || lanGridSlot(0, total);
+      this.ghosts.push(this.makeGhost(world, pl, slot));
+    });
+    this.acc = 0;
+    this.raceStartAt = performance.now();
   },
 
-  showHud(on) {
-    this.els.hud.classList.toggle('on', on);
-    $('#topbar').classList.toggle('hidden', on);
+  makeGhost(world, pl, slot) {
+    const def = CAR_BY_ID[pl.car] || CAR_BY_ID[CARS[0].id];
+    const mesh = buildCarMesh(def, world.envMap, { night: world.theme.night });
+    const idx = Math.floor((((slot.t % 1) + 1) % 1) * world.track.total);
+    const s = world.track.sampleAt(idx);
+    const pos = new THREE.Vector3(s.p.x + s.n.x * slot.lane, s.p.y, s.p.z + s.n.z * slot.lane);
+    const heading = Math.atan2(s.t.x, s.t.z);
+    mesh.position.copy(pos);
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.y = heading;
+    const tag = lanNameSprite(pl.name);
+    tag.position.set(0, 2.6, 0);
+    mesh.add(tag);
+    world.scene.add(mesh);
+    const now = performance.now();
+    const minLapT = world.track.length / this.maxMS() + LAN_GUARD.lapSlack;
+    return { id: pl.id, name: pl.name, mesh, pos, heading, from: pos.clone(), to: pos.clone(),
+      fromH: heading, dH: 0, mix: 1, dur: this.snap, spd: 0, spin: 0, lap: 0, prog: 0,
+      stamp: now, minLapT, lapAt: now - minLapT * 1000, teleports: 0, teleportAt: 0 };
   },
 
-  togglePause() {
-    if (this.state === 'finished') return;
-    // 被房主暂停的成员不能私自继续，避免和全员节奏脱节
-    if (typeof LAN !== 'undefined' && LAN.pausedByHost && this.paused) return;
-    this.paused = !this.paused;
-    $('#pause').classList.toggle('hidden', !this.paused);
-    $('#pause-event').textContent = this.level ? this.level.name : '';
-    Input.reset();
-    if (this.paused) AudioX.silence();
-    if (typeof LAN !== 'undefined' && this.lanMode) LAN.syncPause(this.paused);
-    if (typeof LAN !== 'undefined' && this.lanMode) LAN.renderPause();
-  },
-
-  respawn() {
-    const p = this.player;
-    const near = this.world.track.nearest(p.pos.x, p.pos.z, p.trackHint);
-    const s = near.sm;
-    p.pos.set(s.p.x, s.p.y + 0.2, s.p.z);
-    p.vel.set(0, 0, 0);
-    p.heading = Math.atan2(s.t.x, s.t.z);
-    p.nos = Math.max(p.nos, 0.4);
-    CameraRig.reset(p);
-    toast('已复位');
-  },
-
-  /* ---------- 赛前烧胎 ---------- */
-  updateBurnout(dt) {
-    const p = this.player;
-    this.burnT -= dt;
-    const gas = Input.throttle > 0;
-    p.burn = gas ? Math.min(1, p.burn + 0.44 * dt) : Math.max(0, p.burn - 0.06 * dt);
-
-    // 后轮空转 + 车体抖动
-    const wheels = p.mesh.userData.wheels;
-    if (wheels) for (const wh of wheels) if (!wh.userData.front) wh.rotation.x += (gas ? 30 : 8) * dt;
-    const shake = gas ? 0.004 + p.burn * 0.012 : 0.002;
-    p.mesh.rotation.z = Math.sin(performance.now() * 0.05) * shake;
-    p.mesh.rotation.x = Math.sin(performance.now() * 0.037) * shake * 0.5;
-    DriftFX.update(dt, p, gas ? 0.26 + p.burn * 0.62 : 0);
-    CameraRig.update(dt, p, 0, false);
-
-    if (gas) AudioX.update(0.30 + p.burn * 0.62, 1, 0, 0.25 + p.burn * 0.3, 0, true);
-    else AudioX.update(0.12, 0, 0, 0, 0, true);
-
-    const b = p.burn;
-    this.els.burnFill.style.width = (b * 100).toFixed(1) + '%';
-    const st = this.els.burnState;
-    if (b > 0.92) { st.textContent = '过热！起步会打滑'; st.className = 'bt-state bad'; }
-    else if (b >= 0.55) { st.textContent = '抓地良好 · 松手起步'; st.className = 'bt-state good'; }
-    else { st.textContent = gas ? '预热中…' : '按住油门烧胎'; st.className = 'bt-state'; }
-
-    this.updateHud();
-
-    if (this.burnT <= 0) {
-      p.launch = b > 0.92 ? 'overheat' : b >= 0.55 ? 'perfect' : 'normal';
-      p.mesh.rotation.z = 0;
-      p.mesh.rotation.x = 0;
-      this.state = 'countdown';
-      this.cdShown = -1;
-      this.els.burn.classList.remove('on');
-      toast(p.launch === 'perfect' ? '轮胎抓地良好，等绿灯' : p.launch === 'overheat' ? '烧胎过度，起步会打滑' : '正常起步');
-    }
-  },
-
-  applyLaunch() {
-    const p = this.player;
-    if (p.launch === 'perfect') {
-      p.vel.copy(p.forward()).multiplyScalar(8.5);
-      p.launchTimer = 1.2;
-      CameraRig.shake = 0.35;
-      flashScreen(0.12, '#8ef7ff');
-      AudioX.nitroBurst();
-      toast('弹射起步！');
-    } else if (p.launch === 'overheat') {
-      p.stallTimer = 1.0;
-      CameraRig.shake = 0.18;
-      toast('轮胎打滑，起步迟缓');
-    }
-  },
-
-  /* ---------- 每帧 ---------- */
-  update(dt) {
-    if (this.mode === 'menu') { Showroom.update(dt); return; }
-    if (this.paused || this.state === 'finished') return;
-
-    Input.update(dt);
-    const p = this.player;
-    const w = this.world;
-
-    if (this.state === 'burnout') {
-      this.updateBurnout(dt);
-      return;
-    }
-
-    if (this.state === 'countdown') {
-      this.countdown -= dt;
-      const n = Math.ceil(this.countdown - 0.6);
-      if (n !== this.cdShown) {
-        this.cdShown = n;
-        const text = n > 0 ? String(n) : (this.countdown > -0.4 ? 'GO!' : '');
-        this.els.cd.textContent = text;
-        this.els.cd.className = text ? 'show' : '';
-        if (text) { AudioX.blip(n > 0 ? 440 : 880, n > 0 ? 0.14 : 0.4, 0.16, 'square'); }
+  syncGhosts() {
+    if (!this.raceWorld || Game.mode !== 'race' || !Game.lanMode) return;
+    const ids = new Set(this.players.map(p => p.id));
+    for (let i = this.ghosts.length - 1; i >= 0; i--) {
+      if (!ids.has(this.ghosts[i].id)) {
+        this.raceWorld.scene.remove(this.ghosts[i].mesh);
+        this.ghosts.splice(i, 1);
       }
-      if (this.countdown <= -0.4) {
-        this.state = 'running';
-        this.els.cd.className = '';
-        this.els.cd.textContent = '';
-        this.applyLaunch();
+    }
+    const have = new Set(this.ghosts.map(g => g.id));
+    const total = this.players.length;
+    this.players.forEach((pl, i) => {
+      if (pl.id === this.myId || have.has(pl.id)) return;
+      this.ghosts.push(this.makeGhost(this.raceWorld, pl, lanGridSlot(clamp(total - 1 - i, 0, 3), total)));
+    });
+    if (Game.player) Game.all = [Game.player].concat(this.ghosts);
+  },
+
+  clearGhosts() {
+    for (const g of this.ghosts) if (g.mesh && g.mesh.parent) g.mesh.parent.remove(g.mesh);
+    this.ghosts = [];
+    this.raceWorld = null;
+  },
+
+  applyState(m) {
+    if (m.id === this.myId) return;
+    const g = this.ghosts.filter(x => x.id === m.id)[0];
+    if (!g) return;
+    const now = performance.now();
+    const dt = g.stamp ? clamp((now - g.stamp) / 1000, 0.02, 1.5) : this.snap;
+    g.stamp = now;
+    const x = Number(m.x), y = Number(m.y), z = Number(m.z), h = Number(m.h);
+    if (!isFinite(x) || !isFinite(z)) return;
+    g.from.copy(g.pos);
+    g.to.set(x, isFinite(y) ? y : g.pos.y, z);
+    g.fromH = g.heading;
+    g.dH = isFinite(h) ? lanShortAngle(g.heading, h) : 0;
+    g.dur = clamp(this.snap, 0.05, 0.3);
+    g.mix = 0;
+
+    const allowed = this.maxMS() * dt + LAN_GUARD.jumpSlack;
+    const jump = g.pos.distanceTo(g.to);
+    if (jump > allowed) {
+      let canTeleport = false;
+      if (jump > LAN_GUARD.teleport && jump <= LAN_GUARD.hardJump) {
+        if (now - g.teleportAt > LAN_GUARD.teleportWindow * 1000) g.teleports = 0;
+        g.teleports++;
+        g.teleportAt = now;
+        canTeleport = g.teleports <= LAN_GUARD.teleportBurst;
       }
-      // 倒计时期间只有相机
-      CameraRig.update(dt, p, 0, false);
-      AudioX.update(0.12, 0.1, 0, 0, 0, true);
-      this.updateHud();
-      return;
+      if (canTeleport) {
+        g.pos.copy(g.to);
+        g.heading = isFinite(h) ? h : g.heading;
+        g.mix = 1;
+      } else {
+        this.clampHop(g, allowed);
+      }
     }
 
-    this.time += dt;
+    const repV = Number(m.v);
+    g.spd = isFinite(repV) ? clamp(repV, 0, this.maxMS() * 3.6) : 0;
 
-    // 玩家
-    const info = updatePlayer(p, dt, Input);
-    DriftFX.update(dt, p, p.drift * (p.onRoad ? 1 : 0.7) + (p.speedKmh > 30 ? 0.2 * p.hbMix : 0));
-    if (this.funMode) this.trackLaps(p);
+    const want = isFinite(Number(m.lap)) ? Math.max(0, Math.floor(Number(m.lap))) : g.lap;
+    if (want > g.lap) {
+      const budget = Math.floor((now - g.lapAt) / (g.minLapT * 1000));
+      const add = Math.min(want - g.lap, Math.max(0, budget));
+      if (add > 0) {
+        g.lap += add;
+        g.lapAt += add * g.minLapT * 1000;
+      }
+    } else if (want < g.lap) {
+      g.lap = want;
+      g.lapAt = now;
+    }
+    const pr = clamp(isFinite(Number(m.pr)) ? Number(m.pr) : 0, 0, 1);
+    g.prog = g.lap + pr;
+  },
 
-    // 名次
-    let ahead = 0;
-    if (this.lanMode) {
-      const myProg = p.lap + p.prevT;
-      for (const g of LAN.ghosts) if (g.prog > myProg + 1e-4) ahead++;
+  clampHop(g, allowed) {
+    const d = g.to.distanceTo(g.from);
+    if (d < 0.001) return;
+    g.to.sub(g.from).multiplyScalar(Math.min(allowed, d) / d).add(g.from);
+  },
+
+  updateGhosts(dt) {
+    for (const g of this.ghosts) {
+      if (g.mix < 1) {
+        g.mix = Math.min(1, g.mix + dt / g.dur);
+        const k = g.mix;
+        g.pos.lerpVectors(g.from, g.to, k);
+        g.heading = g.fromH + g.dH * k;
+      }
+      g.mesh.position.copy(g.pos);
+      g.mesh.rotation.y = g.heading;
+      const ud = g.mesh.userData;
+      if (ud.wheels) {
+        g.spin += g.spd / 3.6 * dt / 0.35;
+        ud.wheels.forEach(w => { w.rotation.x = g.spin; });
+      }
+    }
+  },
+
+  sendState() {
+    const p = Game.player;
+    // 只在正式比赛中上传：烧胎、倒计时、暂停、完赛都不发，省掉大量无效包
+    if (!p || Game.state !== 'running' || Game.paused) return;
+    // 死区去重：位置几乎没动、速度没变、圈数进度没变就不发
+    const L = this._last;
+    if (L && Math.abs(p.pos.x - L.x) < 0.5 && Math.abs(p.pos.z - L.z) < 0.5
+      && Math.abs(p.speedKmh - L.v) < 4 && p.lap === L.lap && Math.abs(p.prevT - L.pr) < 0.02) return;
+    L.x = p.pos.x; L.z = p.pos.z; L.v = p.speedKmh; L.lap = p.lap; L.pr = p.prevT;
+    this._sendRaw({
+      t: 'state', id: this.myId,
+      x: +p.pos.x.toFixed(1), y: +p.pos.y.toFixed(1), z: +p.pos.z.toFixed(1),
+      h: +p.heading.toFixed(3), v: Math.round(p.speedKmh),
+      lap: p.lap, pr: +p.prevT.toFixed(3),
+    });
+  },
+
+  tick(dt) {
+    if (!this.active) return;
+    if (Game.mode !== 'race' || !Game.lanMode) return;
+    this.acc += dt;
+    if (this.acc >= 0.08) {
+      this.acc = 0;
+      this.sendState();
+    }
+    if (!Game.paused && this.ghosts.length) this.updateGhosts(dt);
+  },
+
+  /* ---------- 房间界面 ---------- */
+  msg(text) {
+    const el = $('#lan-msg');
+    if (el) el.textContent = text || '';
+  },
+
+  _renderConnState() {
+    const el = $('#lan-conn-state');
+    if (!el) return;
+    const map = {
+      idle: '未连接', connecting: '连接服务器中…', connected: '已连接服务器', error: '连接异常',
+    };
+    el.textContent = map[this._status] || '';
+    el.className = 'lan-conn-state ' + this._status;
+  },
+
+  refreshRoom() {
+    const n = this.players.length;
+    if (this.role === 'host') {
+      $('#lan-room-title').textContent = '房间 · 房主' + (this.roomId ? ' · ' + this.roomId : '');
+      $('#lan-room-desc').textContent = `把房间号发给好友即可加入 · 当前 ${n}/${this.maxPlayers} 人`;
     } else {
-      const playerProg = p.lap + p.prevT;
-      for (const r of this.rivals) {
-        r.update(dt, playerProg, r.lap + (((r.t % 1) + 1) % 1));
-      }
-      GhostFX.update(dt, p, this.rivals);
-      // 对手车为虚体：只渲染模型与行驶，不与玩家发生碰撞
-      for (const r of this.rivals) {
-        if (r.lap + (((r.t % 1) + 1) % 1) > playerProg) ahead++;
-      }
+      $('#lan-room-title').textContent = '房间 · 成员' + (this.roomId ? ' · ' + this.roomId : '');
+      $('#lan-room-desc').textContent = `等待房主开赛 · 当前 ${n}/${this.maxPlayers} 人`;
     }
-    this.pos = ahead + 1;
+    $('#lan-count').textContent = n + '/' + this.maxPlayers;
 
-    // 完赛：娱乐赛发车点在起跑线后一点点，第一次越线只是开始计圈，所以要多越一次线
-    if (p.lap >= this.level.laps + (this.funMode ? 1 : 0)) this.finish();
-
-    // 相机
-    const speed01 = clamp(p.speedKmh / this.player.perf.topSpeed, 0, 1);
-    CameraRig.update(dt, p, speed01, p.nitroOn);
-
-    // 逆行提示
-    const f = p.forward();
-    const s = this.world.track.sampleAt(p.trackHint);
-    const dot = f.x * s.t.x + f.z * s.t.z;
-    this.els.wrongway.classList.toggle('on', dot < -0.35 && p.speedKmh > 12);
-
-    // 太阳阴影跟随
-    const sun = w.sun;
-    sun.target.position.copy(p.pos);
-    sun.position.copy(p.pos).add(new THREE.Vector3(w.theme.sunPos[0] * 90, 120, w.theme.sunPos[2] * 90));
-    sun.target.updateMatrixWorld();
-
-    // 音频
-    const rpm = clamp(Math.abs(info.vLong) / Math.max(1, p.perf.topSpeed / 3.6), 0, 1);
-    AudioX.update(rpm, Input.throttle, speed01, p.drift * (p.onRoad ? 1 : 0.55), p.nitroOn ? 1 : 0, true);
-    $('#speedlines').style.opacity = clamp((speed01 - 0.55) / 0.45, 0, 1) * 0.85;
-
-    this.updateHud();
-  },
-
-  /* 娱乐赛单圈计时：越线一次算完成一圈，发车时那次越线跳过 */
-  trackLaps(p) {
-    if (p.lap <= this.lapSeen) return;
-    const lapT = this.time - this.lapStart;
-    this.lapStart = this.time;
-    this.lapSeen = p.lap;
-    if (this.lapSeen >= 2 && lapT > 3 && (this.bestLap == null || lapT < this.bestLap)) this.bestLap = lapT;
-  },
-
-  finish() {
-    if (this.state === 'finished') return;
-    this.state = 'finished';
-    this.paused = false;
-    const lv = this.level;
-    const pos = this.pos;
-    const t = this.time;
-
-    if (this.lanMode) {
-      LAN.onFinish(t);
-      this.finishInfo = { pos, time: t, reward: 0, isBest: false, next: null, lan: true,
-        top: Math.round(this.player.topSpeedSeen) };
-      AudioX.blip(pos === 1 ? 660 : 330, 0.5, 0.18, 'triangle');
-      $('#speedlines').style.opacity = 0;
-      Input.reset();
-      setTimeout(() => UI.showResult(this.finishInfo, lv), 800);
-      this.showHud(false);
-      return;
-    }
-
-    if (this.funMode) {
-      const isBest = Fun.record(lv.id, t, this.bestLap);
-      this.finishInfo = { pos: 1, time: t, reward: 0, isBest, top: Math.round(this.player.topSpeedSeen),
-        next: null, fun: true, lap: this.bestLap };
-      AudioX.blip(660, 0.5, 0.18, 'triangle');
-      $('#speedlines').style.opacity = 0;
-      Input.reset();
-      setTimeout(() => UI.showResult(this.finishInfo, lv), 800);
-      this.showHud(false);
-      return;
-    }
-
-    const prevBest = SAVE.records[lv.id];
-    const isBest = !prevBest || t < prevBest;
-    if (isBest) SAVE.records[lv.id] = t;
-
-    const factor = [1, 0.72, 0.55, 0.4, 0.3, 0.25][pos - 1] || 0.2;
-    const reward = Math.round(lv.reward * factor);
-    SAVE.coins += reward;
-    SAVE.stats.races++;
-    if (pos === 1) SAVE.stats.wins++;
-    SAVE.stats.dist += this.world.track.length * lv.laps / 1000;
-    SAVE.stats.topSpeed = Math.max(SAVE.stats.topSpeed, Math.round(this.player.topSpeedSeen));
-
-    // 解锁下一关
-    const idx = LEVELS.indexOf(lv);
-    const next = LEVELS[idx + 1];
-    if (next && !SAVE.unlocked.includes(next.id)) SAVE.unlocked.push(next.id);
-    persist(true);
-
-    this.finishInfo = { pos, time: t, reward, isBest, top: Math.round(this.player.topSpeedSeen), next };
-    AudioX.blip(pos === 1 ? 660 : 330, 0.5, 0.18, 'triangle');
-    $('#speedlines').style.opacity = 0;
-    Input.reset();
-    setTimeout(() => UI.showResult(this.finishInfo, lv), 900);
-    this.showHud(false);
-  },
-
-  /* ---------- HUD ---------- */
-  updateHud() {
-    this.frame++;
-    const p = this.player;
-    if (!p) return;
-    if (this.frame % 3 === 0) {
-      this.els.time.textContent = fmtTime(this.time);
-      this.els.nos.style.width = (p.nos * 100).toFixed(1) + '%';
-      this.els.nos.classList.toggle('low', p.nos < 0.25);
-    }
-    if (this.frame % 4 === 0) {
-      const lapShown = this.funMode ? clamp(Math.max(p.lap, 1), 1, this.level.laps)
-        : clamp(p.lap + 1, 1, this.level.laps);
-      this.els.lap.textContent = `${lapShown}/${this.level.laps}`;
-      this.els.pos.textContent = `${this.pos}/${this.all.length}`;
-    }
-    if (this.frame % 2 === 0) {
-      drawSpeedo(this.speedoCtx, p.speedKmh, p.perf.topSpeed, p.nos, p.nitroOn);
-    }
-    if (this.frame % 3 === 0) MiniMap.draw(this.miniCtx, p, this.lanMode ? LAN.ghosts : this.rivals, this.world.track);
-  },
-
-  /* ---------- 主循环 ---------- */
-  loop(ts) {
-    const dt = Math.min(0.05, this.last ? (ts - this.last) / 1000 : 0.016);
-    this.last = ts;
-    this.update(dt);
-    if (this.mode === 'race' && this.world) {
-      // 天空球跟着相机，超长图跑到边缘也不会穿出天空
-      if (this.world.sky) this.world.sky.position.copy(CameraRig.camera.position);
-      renderer.render(this.world.scene, CameraRig.camera);
+    const list = $('#lan-players');
+    if (!this.players.length) {
+      list.innerHTML = `<div class="lan-empty">${this._status === 'connected'
+        ? '等待房主创建房间后把房间号发给你' : '正在连接服务器…'}</div>`;
     } else {
-      Showroom.render();
+      list.innerHTML = this.players.map((p, i) => `
+        <div class="lan-player">
+          <div class="idx">${i + 1}</div>
+          <div class="nm">${lanEsc(p.name)}${p.id === this.myId ? '<i>我</i>' : ''}</div>
+          <div class="car">${lanEsc((CAR_BY_ID[p.car] || CAR_BY_ID[CARS[0].id]).name)}</div>
+        </div>`).join('');
     }
-    requestAnimationFrame(t => this.loop(t));
+
+    const maps = $('#lan-maps');
+    maps.innerHTML = LAN_MAPS.map(m => `
+      <div class="lan-map${m.id === this.mapId ? ' on' : ''}" data-map="${m.id}">
+        <div class="t">${m.name}</div>
+        <div class="s">${m.sub}</div>
+        <div class="k">${m.type === 'mountain' ? '弯道多' : m.type === 'highway' ? '直线多' : '弯直均衡'} · ${m.laps} 圈</div>
+      </div>`).join('');
+    if (this.role === 'host') {
+      $$('.lan-map', maps).forEach(el => {
+        el.onclick = () => { this.mapId = el.dataset.map; this.refreshRoom(); AudioX.blip(560, 0.05, 0.06, 'square'); };
+      });
+    }
+
+    // 连接面板只在身份变化时重建，避免冲掉正在输入的内容
+    const key = this.role + '|' + this.roomId;
+    if (key !== this._connKey) {
+      this._connKey = key;
+      this.buildConn();
+    }
+
+    const btn = $('#lan-start');
+    if (this.role === 'host') {
+      btn.disabled = this.players.length < 2;
+      btn.textContent = this.players.length < 2 ? '至少需要 2 名玩家' : '开始比赛（' + this.players.length + ' 人）';
+    } else {
+      btn.disabled = true;
+      btn.textContent = '等待房主开始';
+    }
+    this._renderConnState();
+  },
+
+  buildConn() {
+    const box = $('#lan-conn');
+    if (!box) return;
+    if (this.role === 'host') {
+      const code = this.roomId || '……';
+      box.innerHTML = `
+        <h4><span>房间号</span><span id="lan-conn-state"></span></h4>
+        <div class="lan-step">
+          <div class="lan-step-t">把下面的房间号告诉好友，让他们输入房间号加入</div>
+          <div class="lan-roomcode">${lanEsc(code)}</div>
+          <div class="lan-row2">
+            <button class="btn" id="lan-copy1">复制房间号</button>
+          </div>
+        </div>
+        <div class="lan-step">
+          <div class="lan-step-t">连接状态</div>
+          <div class="lan-conn-hint">${lanEsc(lanServerUrl())}</div>
+        </div>`;
+      const copyBtn = $('#lan-copy1');
+      if (copyBtn) copyBtn.onclick = () => this.copy(this.roomId);
+    } else {
+      box.innerHTML = `
+        <h4><span>房间号</span><span id="lan-conn-state"></span></h4>
+        <div class="lan-step">
+          <div class="lan-step-t">房间号</div>
+          <div class="lan-roomcode">${lanEsc(this.roomId || '……')}</div>
+        </div>
+        <div class="lan-step">
+          <div class="lan-step-t">连接状态</div>
+          <div class="lan-conn-hint">${lanEsc(lanServerUrl())}</div>
+        </div>`;
+    }
+    this._renderConnState();
+  },
+
+  copy(text) {
+    if (!text || text.length < 2) { this.msg('还没有可复制的内容'); return; }
+    const done = () => this.msg('已复制到剪贴板');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, () => this.copyFallback(text, done));
+    } else {
+      this.copyFallback(text, done);
+    }
+  },
+  copyFallback(text, done) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); done(); } catch (_) { this.msg('复制失败，请长按手动选择'); }
+    document.body.removeChild(ta);
+  },
+
+  /* ---------- 排行榜界面 ---------- */
+  renderBoard() {
+    const tabs = $('#lan-board-tabs');
+    tabs.innerHTML = LAN_MAPS.map(m =>
+      `<button data-map="${m.id}" class="${m.id === this.boardMap ? 'on' : ''}">${m.name}</button>`).join('');
+    $$('button', tabs).forEach(b => {
+      b.onclick = () => { this.boardMap = b.dataset.map; this.renderBoard(); };
+    });
+    const list = this.board(this.boardMap).slice().sort((a, b) => a.time - b.time);
+    const box = $('#lan-board-list');
+    if (!list.length) {
+      box.innerHTML = '<div class="lan-empty">这张图还没有成绩，跑完一场多人比赛就会出现在这里</div>';
+      return;
+    }
+    box.innerHTML = list.map((e, i) => `
+      <div class="lan-row${i < 3 ? ' top' + (i + 1) : ''}">
+        <div class="r">${i + 1}</div>
+        <div class="nm">${lanEsc(e.name)}</div>
+        <div class="car">${lanEsc(e.car || '—')}</div>
+        <div class="tm">${fmtTime(e.time)}</div>
+      </div>`).join('');
   },
 };
 
-function onImpact(power) {
-  AudioX.crash(clamp(power / 90, 0.04, 0.3));
-  flashScreen(0.10, '#ffb060');
-}
+/* ---------------- 界面绑定 ---------------- */
+(function lanBoot() {
+  const create = $('#lan-create');
+  if (!create) return;
+  create.onclick = () => LAN.createRoom();
+  $('#lan-join').onclick = () => LAN.joinRoom();
+  $('#lan-openboard').onclick = () => UI.goto('lanboard');
+  $('#lan-leave').onclick = () => { UI.goto('home'); LAN.leave(); };
+  $('#lan-board-back').onclick = () => UI.goto('lan');
+  $('#lan-start').onclick = () => LAN.startRace();
+  LAN.refreshHub();
+
+  // 每帧推进网络同步（比赛状态下发送自身状态、插值对手车）
+  const baseUpdate = Game.update;
+  Game.update = function (dt) {
+    baseUpdate.call(this, dt);
+    LAN.tick(dt);
+  };
+
+  window.addEventListener('beforeunload', () => {
+    try { LAN._sendRaw({ t: 'leave', id: LAN.myId }); } catch (_) {}
+  });
+})();
+/* ============================================================
+   极速狂飙 ASPHALT RUSH — postfx 模块
+   手写后处理：亮部提取 → 高斯模糊 → 叠加 Bloom，再加 FXAA 抗锯齿
+   （r149 的 examples 后处理库拉不到，这里用最小实现）
+   ============================================================ */
+
+const POSTFX_VERT = `varying vec2 vUv;
+void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+const POSTFX_BRIGHT_FRAG = `varying vec2 vUv;
+uniform sampler2D tDiffuse;
+uniform float threshold;
+void main(){
+  vec3 c = texture2D(tDiffuse, vUv).rgb;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float k = max(0.0, l - threshold) / max(l, 1e-4);
+  gl_FragColor = vec4(c * k, 1.0);
+}`;
+
+const POSTFX_BLUR_FRAG = `varying vec2 vUv;
+uniform sampler2D tDiffuse;
+uniform vec2 dir;
+void main(){
+  vec3 sum = texture2D(tDiffuse, vUv).rgb * 0.227027;
+  sum += texture2D(tDiffuse, vUv + dir * 1.384615).rgb * 0.316216;
+  sum += texture2D(tDiffuse, vUv - dir * 1.384615).rgb * 0.316216;
+  sum += texture2D(tDiffuse, vUv + dir * 3.230769).rgb * 0.070270;
+  sum += texture2D(tDiffuse, vUv - dir * 3.230769).rgb * 0.070270;
+  gl_FragColor = vec4(sum, 1.0);
+}`;
+
+const POSTFX_COMP_FRAG = `varying vec2 vUv;
+uniform sampler2D tScene;
+uniform sampler2D tBloom;
+uniform float bloomStrength;
+void main(){
+  vec3 c = texture2D(tScene, vUv).rgb + texture2D(tBloom, vUv).rgb * bloomStrength;
+  // 手动 sRGB 编码：renderTarget 纹理不做 outputEncoding
+  gl_FragColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0/2.2)), 1.0);
+}`;
+
+const POSTFX_FXAA_FRAG = `varying vec2 vUv;
+uniform sampler2D tDiffuse;
+uniform vec2 texel;
+void main(){
+  vec3 rgbNW = texture2D(tDiffuse, vUv + vec2(-1.0, -1.0) * texel).rgb;
+  vec3 rgbNE = texture2D(tDiffuse, vUv + vec2( 1.0, -1.0) * texel).rgb;
+  vec3 rgbSW = texture2D(tDiffuse, vUv + vec2(-1.0,  1.0) * texel).rgb;
+  vec3 rgbSE = texture2D(tDiffuse, vUv + vec2( 1.0,  1.0) * texel).rgb;
+  vec3 rgbM  = texture2D(tDiffuse, vUv).rgb;
+  vec3 luma = vec3(0.299, 0.587, 0.114);
+  float lNW = dot(rgbNW, luma), lNE = dot(rgbNE, luma), lSW = dot(rgbSW, luma), lSE = dot(rgbSE, luma), lM = dot(rgbM, luma);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+  float dirReduce = max((lNW + lNE + lSW + lSE) * 0.25 * 0.125, 1.0 / 128.0);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * texel;
+  vec3 rgbA = 0.5 * (texture2D(tDiffuse, vUv + dir * (1.0/3.0 - 0.5)).rgb + texture2D(tDiffuse, vUv + dir * (2.0/3.0 - 0.5)).rgb);
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (texture2D(tDiffuse, vUv + dir * -0.5).rgb + texture2D(tDiffuse, vUv + dir * 0.5).rgb);
+  float lB = dot(rgbB, luma);
+  gl_FragColor = vec4((lB < lMin || lB > lMax) ? rgbA : rgbB, 1.0);
+}`;
+
+const PostFX = {
+  enabled: false,
+  quality: 2,
+  sceneRT: null, brightA: null, brightB: null, comp: null,
+  quad: null, cam: null, w: 0, h: 0,
+  matBright: null, matBlur: null, matComp: null, matFxaa: null,
+  bloomStrength: 0.55, threshold: 0.62,
+
+  init() {
+    this.matBright = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, threshold: { value: this.threshold } }, vertexShader: POSTFX_VERT, fragmentShader: POSTFX_BRIGHT_FRAG, depthTest: false, depthWrite: false, toneMapped: false });
+    this.matBlur = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, dir: { value: new THREE.Vector2() } }, vertexShader: POSTFX_VERT, fragmentShader: POSTFX_BLUR_FRAG, depthTest: false, depthWrite: false, toneMapped: false });
+    this.matComp = new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, tBloom: { value: null }, bloomStrength: { value: this.bloomStrength } }, vertexShader: POSTFX_VERT, fragmentShader: POSTFX_COMP_FRAG, depthTest: false, depthWrite: false, toneMapped: false });
+    this.matFxaa = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, texel: { value: new THREE.Vector2() } }, vertexShader: POSTFX_VERT, fragmentShader: POSTFX_FXAA_FRAG, depthTest: false, depthWrite: false, toneMapped: false });
+    const geo = new THREE.PlaneGeometry(2, 2);
+    this.quad = new THREE.Mesh(geo, this.matBright);
+    this.quad.frustumCulled = false;
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.resize();
+  },
+
+  resize() {
+    const size = new THREE.Vector2();
+    renderer.getDrawingBufferSize(size);
+    const w = Math.max(1, size.x), h = Math.max(1, size.y);
+    if (w === this.w && h === this.h && this.sceneRT) return;
+    this.w = w; this.h = h;
+    const mk = (rt, pw, ph) => { if (!rt) rt = new THREE.WebGLRenderTarget(pw, ph, { depthBuffer: false, stencilBuffer: false }); else rt.setSize(pw, ph); return rt; };
+    // 场景 target 需要深度
+    if (!this.sceneRT) this.sceneRT = new THREE.WebGLRenderTarget(w, h, { stencilBuffer: false });
+    else this.sceneRT.setSize(w, h);
+    const qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
+    this.brightA = mk(this.brightA, qw, qh);
+    this.brightB = mk(this.brightB, qw, qh);
+    this.comp = mk(this.comp, w, h);
+  },
+
+  _pass(mat, target) {
+    this.quad.material = mat;
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(this.quad, this.cam);
+    renderer.setRenderTarget(null);
+  },
+
+  render(scene, camera) {
+    if (!this.enabled) { renderer.render(scene, camera); return; }
+    this.resize();
+    renderer.setRenderTarget(this.sceneRT);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+
+    // 亮部提取（降采样到 1/4）
+    this.matBright.uniforms.tDiffuse.value = this.sceneRT.texture;
+    this.matBright.uniforms.threshold.value = this.threshold;
+    this._pass(this.matBright, this.brightA);
+
+    // 水平模糊
+    this.matBlur.uniforms.tDiffuse.value = this.brightA.texture;
+    this.matBlur.uniforms.dir.value.set(1 / (this.w >> 2), 0);
+    this._pass(this.matBlur, this.brightB);
+
+    // 垂直模糊
+    this.matBlur.uniforms.tDiffuse.value = this.brightB.texture;
+    this.matBlur.uniforms.dir.value.set(0, 1 / (this.h >> 2));
+    this._pass(this.matBlur, this.brightA);
+
+    // 合成：场景 + bloom
+    this.matComp.uniforms.tScene.value = this.sceneRT.texture;
+    this.matComp.uniforms.tBloom.value = this.brightA.texture;
+    this.matComp.uniforms.bloomStrength.value = this.bloomStrength;
+    this._pass(this.matComp, this.comp);
+
+    // FXAA → 屏幕
+    this.matFxaa.uniforms.tDiffuse.value = this.comp.texture;
+    this.matFxaa.uniforms.texel.value.set(1 / this.w, 1 / this.h);
+    this.quad.material = this.matFxaa;
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    renderer.render(this.quad, this.cam);
+  },
+};
+/* ui 模块：速度表 / 小地图 / 界面逻辑 / 手机-电脑双端模式与触屏控制 */
 
 /* ---------------- 速度表 ---------------- */
 function drawSpeedo(ctx, kmh, top, nos, boosting) {
@@ -3362,6 +4815,7 @@ const MiniMap = {
     ctx.restore();
   },
 };
+
 /* ============================================================
    界面逻辑
    ============================================================ */
@@ -3745,9 +5199,12 @@ const UI = {
   },
 
   boot() {
+    if (typeof PostFX !== 'undefined' && !PostFX.quad) PostFX.init();
     applyQuality(SAVE.settings.quality == null ? 2 : SAVE.settings.quality);
     AudioX.setEnabled(SAVE.settings.audio !== 0);
     Showroom.init();
+    // 提前拉 6 辆车模，进菜单阶段就能就绪
+    if (typeof preloadCarGLBs === 'function') preloadCarGLBs(CARS, Showroom.env, { night: false }).catch(() => null);
     Showroom.setCar(CAR_BY_ID[SAVE.current]);
     Game.init();
     this.init();
@@ -3767,6 +5224,7 @@ const UI = {
 /* ---------------- 启动 ---------------- */
 // 融合版由 06_mobile.js（先定义 MODE）统一调 UI.boot()；独立电脑版在这里自启
 setTimeout(() => { if (!window.__AR_FUSED__ && !window.__AR_BOOTED__) { window.__AR_BOOTED__ = true; UI.boot(); } }, 0);
+
 /* ============================================================
    模式切换：同一份融合代码，服务「手机端」与「电脑端」两个入口
    手机端：叠加触屏操作层、手机相机与手机端排版
@@ -4017,9 +5475,18 @@ Game.start = function (id, opts) {
   if (bt) bt.innerHTML = MODE.isMobile()
     ? '按住油门预热轮胎 · 指针停在绿区松手最快 · 过热会打滑'
     : '按住 <b>W</b> 预热轮胎 · 指针停在绿区松手最快 · 过热会打滑';
-  const ret = gameStart.call(this, id, opts);
-  syncCtlState();
-  return ret;
+  const go = () => { const ret = gameStart.call(this, id, opts); syncCtlState(); return ret; };
+  // 玩家车 glb 还没就绪：先显示 loading 等它到再发车（避免开赛才拉模）
+  const def = CAR_BY_ID[SAVE.current];
+  if (def && def.glb && typeof GLB_CACHE !== 'undefined' && !GLB_CACHE[def.id] && typeof glbFetch === 'function') {
+    const l = $('#loading'); if (l) l.classList.remove('gone');
+    glbFetch(def, Showroom.env, { night: false }).catch(() => null).then(() => {
+      if (l) l.classList.add('gone');
+      go();
+    });
+    return;
+  }
+  return go();
 };
 
 /* ---------------- 文案与设置项 ---------------- */
@@ -4102,954 +5569,6 @@ if (tb) tb.appendChild(fsBtn);
 document.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('orientationchange', () => setTimeout(() => { if (MODE.isMobile()) applyMobileCam(); onResize(); }, 260));
 window.addEventListener('resize', () => { if (MODE.isMobile()) applyMobileCam(); });
-/* ============================================================
-   多人联机：服务器中转（WebSocket）
-   - 房主创建房间拿到 4 位房间号，好友输入房间号即可加入
-   - 所有状态经服务器广播，无需同一 Wi-Fi、无需交换邀请码
-   - 服务器地址由 config.js / 页面 URL ?server= 决定，见 SERVER_URL
-   ============================================================ */
-const LAN_MAPS = [
-  { id: 'lan-hill', name: '雾岭盘山', sub: '山道 · 弯多坡陡', type: 'mountain', theme: 'dawn',
-    laps: 2, rivals: 0, diff: 1, seed: 131, rx: 520, rz: 450, wob: 0.34, hill: 20, width: 13,
-    pts: 30, harm: [4, 7, 11], noBuild: true, reward: 0, lan: true },
-  { id: 'lan-hwy', name: '极昼长直', sub: '高速 · 长直线', type: 'highway', theme: 'coast',
-    laps: 3, rivals: 0, diff: 1, seed: 151, rx: 900, rz: 250, wob: 0.05, hill: 3.2, width: 20,
-    pts: 16, harm: [3, 5, 7], reward: 0, lan: true },
-  { id: 'lan-city', name: '霓虹长街', sub: '城市 · 弯直均衡', type: 'city', theme: 'city',
-    laps: 2, rivals: 0, diff: 1, seed: 171, rx: 680, rz: 520, wob: 0.18, hill: 9, width: 16,
-    pts: 20, harm: [3, 6, 9], reward: 0, lan: true },
-];
-LAN_MAPS.forEach(m => { LEVEL_BY_ID[m.id] = m; });
-const LAN_MAP_BY_ID = {};
-LAN_MAPS.forEach(m => { LAN_MAP_BY_ID[m.id] = m; });
-
-/* ---------------- 软防作弊参数 ---------------- */
-// 服务器只做消息转发不做物理权威，各端自己跑物理；位置/圈数按物理上限软校正，
-// 不可能的完赛成绩不进排行榜，不踢人也不断线。
-const LAN_GUARD = {
-  maxTop: Math.max.apply(null, CARS.map(c => c.top)),  // 全场最快车速 km/h
-  speedSlack: 1.2,    // 氮气 1.16 + 弹射/下坡余量
-  jumpSlack: 10,      // 单包额外允许的位移（米），吃掉网络抖动
-  teleport: 60,       // 超过它按“复位/瞬移”处理
-  hardJump: 160,      // 超过它一律不认（复位也到不了那么远）
-  teleportBurst: 3,   // 窗口内允许的瞬移次数
-  teleportWindow: 15, // 秒
-  lapSlack: 1.0,      // 单圈时间下限外的宽容（秒）
-  clockSlack: 45,     // 房主计时与客人自报完赛时间的允许偏差（秒）
-};
-
-/* ---------------- 小工具 ---------------- */
-// 昵称来自网络，进 DOM 前一律转义
-function lanEsc(v) {
-  return String(v == null ? '' : v).replace(/[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-function lanShortAngle(from, to) {
-  let d = to - from;
-  while (d > Math.PI) d -= TAU;
-  while (d < -Math.PI) d += TAU;
-  return d;
-}
-function lanGridSlot(i, total) {
-  const row = Math.floor(i / 2), col = i % 2;
-  return { t: 1 - (row + 1) * 0.0055, lane: col === 0 ? -3.3 : 3.3 };
-}
-function lanNameSprite(text) {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 64;
-  const g = c.getContext('2d');
-  const label = String(text || '').slice(0, 10);
-  g.font = '700 32px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  const w = Math.min(240, g.measureText(label).width + 26);
-  g.fillStyle = 'rgba(6,8,12,.6)';
-  g.fillRect((256 - w) / 2, 10, w, 44);
-  g.fillStyle = '#fff';
-  g.fillText(label, 128, 33);
-  const tex = new THREE.CanvasTexture(c);
-  tex.encoding = THREE.sRGBEncoding;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sp.scale.set(3.6, 0.9, 1);
-  return sp;
-}
-
-/* ---------------- 服务器地址 ---------------- */
-// 优先 ?server= 参数（方便本地联调），其次 window.RUSH_SERVER（config.js 里改），
-// 都没配就用当前页面同源 ws(s)://host —— 网页和服务器同机部署时无需配置。
-function lanServerUrl() {
-  try {
-    const q = new URLSearchParams(location.search).get('server');
-    if (q) return q;
-  } catch (_) {}
-  if (typeof window !== 'undefined' && window.RUSH_SERVER) return window.RUSH_SERVER;
-  if (typeof location !== 'undefined' && location.host && /^https?:/.test(location.protocol)) {
-    return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
-  }
-  return 'ws://127.0.0.1:8080';
-}
-
-/* ---------------- 多人联机主体 ---------------- */
-const LAN = {
-  myId: 'p' + Math.random().toString(36).slice(2, 9),
-  maxPlayers: 4,
-  role: '',            // '' | 'host' | 'guest'
-  active: false,
-  ws: null,
-  roomId: '',
-  players: [],         // [{ id, name, car }]，房主排第一
-  ghosts: [],
-  raceWorld: null,
-  mapId: 'lan-hill',
-  boardMap: 'lan-hill',
-  acc: 0,
-  snap: 0.1,
-  closing: false,
-  lenCache: {},
-  raceStartAt: 0,
-  _queue: [],          // 连接建立前要发的消息
-  _reconnectTries: 0,
-  _status: 'idle',     // idle | connecting | connected | error
-  pausedByHost: false, // 被房主暂停（成员端，不能私自继续）
-  memberPaused: null,  // 房主端：哪个成员暂停中 {id,name}
-  _last: null,         // 上次上报的状态，用于死区去重
-
-  /* ---------- 昵称与排行（存档） ---------- */
-  nick() { return (SAVE.lan && SAVE.lan.nick) || ''; },
-  setNick(v) {
-    SAVE.lan.nick = String(v || '').trim().slice(0, 10);
-    persist();
-    if (this.active || this._status === 'connected') this._sendRaw({
-      t: 'profile', id: this.myId, name: this.nick(), car: SAVE.current,
-    });
-  },
-  requireNick() {
-    if (this.nick()) return true;
-    toast('先设置昵称');
-    const input = $('#lan-nick');
-    if (input) input.focus();
-    return false;
-  },
-  board(mapId) { return (SAVE.lan.board && SAVE.lan.board[mapId]) || []; },
-
-  /* ---------- 成绩与位置校验 ---------- */
-  maxMS() { return LAN_GUARD.maxTop / 3.6 * LAN_GUARD.speedSlack; },
-  trackLen(mapId) {
-    if (this.lenCache[mapId] != null) return this.lenCache[mapId];
-    const lv = LAN_MAP_BY_ID[mapId];
-    let len = 0;
-    if (lv) { try { len = new Track(lv).length; } catch (_) { len = 0; } }
-    this.lenCache[mapId] = len;
-    return len;
-  },
-  minTime(mapId) {
-    const lv = LAN_MAP_BY_ID[mapId];
-    const len = lv ? this.trackLen(mapId) : 0;
-    if (!lv || !len) return 0;
-    const laps = Math.max(1, lv.laps - 1);   // 发车那次越线只是开始计圈
-    return len * laps / this.maxMS();
-  },
-  sanitizeTime(mapId, time) {
-    if (!LAN_MAP_BY_ID[mapId]) return null;
-    const t = Number(time);
-    if (!isFinite(t) || t <= 0) return null;
-    const floor = this.minTime(mapId);
-    if (floor && t < floor) return null;
-    return Math.round(t * 100) / 100;
-  },
-  bestOf(mapId) {
-    const list = this.board(mapId);
-    let best = null;
-    for (const e of list) if (best == null || e.time < best) best = e.time;
-    return best;
-  },
-  addEntry(mapId, e) {
-    if (!LAN_MAP_BY_ID[mapId]) return;
-    const time = this.sanitizeTime(mapId, e && e.time);
-    if (time == null) return;
-    const name = String(e.name || '玩家').slice(0, 12);
-    const car = String(e.car || '').slice(0, 16);
-    const list = SAVE.lan.board[mapId] || (SAVE.lan.board[mapId] = []);
-    const old = list.filter(x => x.name === name)[0];
-    if (old) {
-      if (time < old.time) { old.time = time; old.car = car; old.ts = Date.now(); }
-    } else {
-      list.push({ name, time, car, ts: Date.now() });
-    }
-    list.sort((a, b) => a.time - b.time);
-    if (list.length > 20) list.length = 20;
-    persist();
-  },
-  mergeBoard(board) {
-    if (!board || typeof board !== 'object') return;
-    for (const id in board) {
-      if (!LAN_MAP_BY_ID[id] || !Array.isArray(board[id])) continue;
-      board[id].slice(0, 20).forEach(e => this.addEntry(id, e));
-    }
-    const el = $('#screen-lanboard');
-    if (el && !el.classList.contains('hidden')) this.renderBoard();
-    if (Game.mode === 'race' && Game.lanMode) this.refreshRaceBest();
-  },
-  refreshRaceBest() {
-    if (Game.level) $('#hud-best').textContent = '最佳 ' + fmtTime(this.bestOf(Game.level.id));
-  },
-
-  /* ---------- 进入 / 离开 ---------- */
-  refreshHub() {
-    const input = $('#lan-nick');
-    if (input && input.value !== this.nick()) input.value = this.nick();
-    if (input && !input._bound) {
-      input._bound = true;
-      input.addEventListener('input', () => this.setNick(input.value));
-    }
-    this._renderConnState();
-  },
-
-  /* 建一条到服务器的 WebSocket，连上后自动入房 */
-  connect(roomId, role) {
-    this.reset();
-    this.role = role;
-    this.roomId = roomId;
-    this.active = true;
-    this._status = 'connecting';
-    this._queue = [];
-    this._renderConnState();
-    const url = lanServerUrl();
-    let ws;
-    try { ws = new WebSocket(url); } catch (_) { this._fail('服务器地址无效：' + url); return; }
-    this.ws = ws;
-    ws.onopen = () => {
-      if (this.ws !== ws) return;
-      this._reconnectTries = 0;
-      this._status = 'connected';
-      this._sendRaw({
-        t: 'join', room: this.roomId, id: this.myId, name: this.nick(), car: SAVE.current,
-        host: this.role === 'host',
-      });
-      for (const m of this._queue) this._sendRaw(m);
-      this._queue = [];
-      this._renderConnState();
-    };
-    ws.onmessage = e => {
-      if (this.ws !== ws) return;
-      if (typeof e.data !== 'string' || e.data.length > 4000) return;
-      let m;
-      try { m = JSON.parse(e.data); } catch (_) { return; }
-      if (m && typeof m.t === 'string') this._onMsg(m);
-    };
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      if (this.closing || !this.active) return;
-      this._status = 'error';
-      this._renderConnState();
-      this.msg('与服务器断开，正在重连…');
-      const delay = Math.min(8000, 600 * Math.pow(1.6, this._reconnectTries++));
-      setTimeout(() => {
-        if (this.active && !this.ws && !this.closing) this.connect(this.roomId, this.role);
-      }, delay);
-    };
-    ws.onerror = () => {
-      if (this.ws !== ws) return;
-      this._fail('连不上服务器：' + url);
-    };
-  },
-
-  _fail(text) {
-    this._status = 'error';
-    this.msg(text);
-    this._renderConnState();
-  },
-
-  createRoom() {
-    if (!this.requireNick()) return;
-    // 房间号由服务器分配；先连上再等服务端回 room 消息
-    this.connect('', 'host');
-    UI.goto('lanroom');
-    $('#lan-room-title').textContent = '创建房间中…';
-    this.msg('正在连接服务器…');
-  },
-
-  joinRoom() {
-    if (!this.requireNick()) return;
-    const input = $('#lan-join-code');
-    const code = (input ? input.value : '').replace(/\s+/g, '').toUpperCase();
-    if (!/^[A-Z0-9]{4,8}$/.test(code)) { toast('请输入房间号'); if (input) input.focus(); return; }
-    this.connect(code, 'guest');
-    UI.goto('lanroom');
-    $('#lan-room-title').textContent = '加入房间 ' + code;
-    this.msg('正在连接房间 ' + code + '…');
-  },
-
-  reset() {
-    this.closing = true;
-    this._queue = [];
-    if (this.ws) {
-      try { this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null; } catch (_) {}
-      try { this.ws.close(); } catch (_) {}
-    }
-    this.ws = null;
-    this.closing = false;
-    this.players = [];
-    this.ghosts = [];
-    this.raceWorld = null;
-    this.roomId = '';
-    this.acc = 0;
-    this._status = 'idle';
-    this.pausedByHost = false;
-    this.memberPaused = null;
-    this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
-  },
-
-  leave() {
-    if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'leave', id: this.myId });
-    this.reset();
-    this.role = '';
-    this.active = false;
-    this.msg('');
-  },
-
-  _sendRaw(msg) {
-    if (!this.ws || this.ws.readyState !== 1) {
-      if (this.active && this.ws) this._queue.push(msg);
-      return;
-    }
-    try { this.ws.send(JSON.stringify(msg)); } catch (_) {}
-  },
-  broadcast(msg) { this._sendRaw(msg); },
-
-  _onMsg(m) {
-    switch (m.t) {
-      case 'room': {
-        // 服务器分配/确认了房间号
-        this.roomId = String(m.room || this.roomId).toUpperCase();
-        if (this.role === 'host') {
-          this._sendRaw({ t: 'meta', id: this.myId, maps: true });
-        }
-        break;
-      }
-      case 'roster': {
-        if (!Array.isArray(m.players)) return;
-        this.players = m.players.slice(0, this.maxPlayers)
-          .filter(p => p && typeof p.id === 'string')
-          .map(p => ({ id: p.id.slice(0, 16), name: String(p.name || '玩家').slice(0, 12),
-            car: CAR_BY_ID[p.car] ? p.car : 'hatch' }));
-        this.syncGhosts();
-        this.refreshRoom();
-        break;
-      }
-      case 'state':
-        if (m.id === this.myId) return;
-        this.applyState(m);
-        break;
-      case 'start':
-        if (m.id === this.myId) return;
-        if (LAN_MAP_BY_ID[m.map]) {
-          Game.start(m.map, { lan: true });
-        }
-        break;
-      case 'restart':
-        if (m.id === this.myId) return;
-        if (LAN_MAP_BY_ID[m.map]) {
-          Game.start(m.map, { lan: true });
-        }
-        break;
-      case 'pause': {
-        if (m.id === this.myId) return;
-        if (m.host) {
-          // 房主的暂停指令：成员端自动跟随，标记来源防止私自继续
-          this.onHostPause(!!m.on);
-        } else if (this.role === 'host') {
-          // 成员的暂停上报：只给房主看提示，不强制全员
-          const nm = String(m.name || '成员');
-          if (m.on) { this.memberPaused = { id: m.id, name: nm }; toast(nm + ' 暂停了比赛'); }
-          else if (this.memberPaused && this.memberPaused.id === m.id) this.memberPaused = null;
-          this.renderPause();
-        }
-        break;
-      }
-      case 'raceover':
-        if (Array.isArray(m.order)) toast('全员完赛，最终排名已生成');
-        break;
-      case 'room_gone':
-        this.reset();
-        this.role = '';
-        this.active = false;
-        this.msg('房主已离开，房间已解散');
-        UI.goto('lan');
-        break;
-      case 'finish': {
-        if (m.id === this.myId) return;
-        const safe = this.sanitizeTime(m.map, m.time);
-        if (safe != null) this.addEntry(m.map, { name: m.name, time: safe, car: m.car });
-        break;
-      }
-      case 'board':
-        this.mergeBoard(m.board);
-        break;
-      case 'reject':
-        if (m.id === this.myId) toast('成绩未通过校验，未记入排行榜');
-        break;
-      case 'meta':
-        if (m.room) this.roomId = String(m.room).toUpperCase();
-        break;
-      case 'bye': {
-        this.players = this.players.filter(p => p.id !== m.id);
-        this.syncGhosts();
-        this.refreshRoom();
-        break;
-      }
-      case 'error':
-        this._fail(String(m.msg || '服务器拒绝了请求'));
-        if (this.active) { this.reset(); this.role = ''; this.active = false; UI.goto('lan'); }
-        break;
-    }
-  },
-
-  /* ---------- 名单 ---------- */
-  _sendJoin() {
-    this._sendRaw({ t: 'join', room: this.roomId, id: this.myId, name: this.nick(), car: SAVE.current, host: this.role === 'host' });
-  },
-  myIndex() { return this.players.findIndex(p => p.id === this.myId); },
-  canStart() { return this.role === 'host' && this.players.length >= 2; },
-
-  startRace() {
-    if (!this.canStart()) { toast('至少需要 2 名玩家'); return; }
-    this._sendRaw({ t: 'start', id: this.myId, map: this.mapId });
-    Game.start(this.mapId, { lan: true });
-  },
-
-  onFinish(t) {
-    const map = Game.level.id;
-    const safe = this.sanitizeTime(map, t);
-    if (safe == null) { toast('成绩未通过校验，未记入排行榜'); return; }
-    const entry = { name: this.nick(), time: safe, car: CAR_BY_ID[SAVE.current].name };
-    this.addEntry(map, entry);
-    this._sendRaw({ t: 'finish', id: this.myId, map, name: entry.name, time: safe, car: entry.car });
-    this._sendRaw({ t: 'board', id: this.myId, board: SAVE.lan.board });
-  },
-
-  /* ---------- 暂停同步（房主/成员） ---------- */
-  // 暂停/继续时调用：房主广播全员节奏，成员只上报给房主看
-  syncPause(on) {
-    if (this.role === 'host') {
-      this._sendRaw({ t: 'pause', id: this.myId, on: on, host: true });
-    } else {
-      this._sendRaw({ t: 'pause', id: this.myId, on: on });
-    }
-  },
-  // 收到房主的暂停指令：成员端直接跟随，不回调 togglePause（避免反向广播）
-  onHostPause(on) {
-    if (Game.state === 'finished') { this.pausedByHost = false; return; }
-    if (on) {
-      if (!Game.paused) {
-        Game.paused = true;
-        $('#pause').classList.remove('hidden');
-        $('#pause-event').textContent = Game.level ? Game.level.name : '';
-        Input.reset();
-        AudioX.silence();
-      }
-      this.pausedByHost = true;
-    } else if (this.pausedByHost) {
-      Game.paused = false;
-      $('#pause').classList.add('hidden');
-      this.pausedByHost = false;
-    }
-    this.renderPause();
-  },
-  // 暂停面板的联机专属区块：角色标识、状态文案、按钮可用性
-  renderPause() {
-    const box = $('#pause-lan');
-    if (!box) return;
-    const lan = this.active && Game.lanMode && Game.mode === 'race' && Game.level;
-    box.classList.toggle('hidden', !lan);
-    if (!lan) return;
-    const host = this.role === 'host';
-    $('#pause-lan-role').textContent = host ? '房主' : '成员';
-    let note;
-    if (host) {
-      note = this.memberPaused ? this.memberPaused.name + ' 暂停中'
-        : (Game.paused ? '已通知全员暂停' : '比赛进行中');
-    } else {
-      note = this.pausedByHost ? '等待房主继续'
-        : (Game.paused ? '已通知房主' : '比赛进行中');
-    }
-    $('#pause-lan-note').textContent = note;
-    const resume = $('#btn-resume'), restart = $('#btn-restart'), quit = $('#btn-quit');
-    if (host) {
-      resume.disabled = false; resume.textContent = '继续比赛';
-      restart.disabled = false; restart.textContent = '重新开始（全员）';
-      quit.textContent = '退出到房间';
-    } else {
-      resume.disabled = this.pausedByHost;
-      resume.textContent = this.pausedByHost ? '等待房主继续' : '继续比赛';
-      restart.disabled = true; restart.textContent = '只有房主能重开';
-      quit.textContent = '退出到房间';
-    }
-  },
-
-  /* ---------- 联机重开 / 退出 ---------- */
-  restartRace() {
-    if (this.role !== 'host') return;
-    const map = Game.level ? Game.level.id : this.mapId;
-    if (!LAN_MAP_BY_ID[map]) return;
-    this._sendRaw({ t: 'restart', id: this.myId, map });
-    Game.start(map, { lan: true });
-  },
-  quitRace() {
-    if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'leave', id: this.myId });
-    this.reset();
-    this.role = '';
-    this.active = false;
-    this.msg('');
-    $('#pause').classList.add('hidden');
-    $('#result').classList.add('hidden');
-    UI.goto('lanroom');
-  },
-
-  /* ---------- 对手车（网络同步） ---------- */
-  spawnGhosts(world, slots) {
-    this.clearGhosts();
-    this.raceWorld = world;
-    const total = this.players.length;
-    this.players.forEach((pl, i) => {
-      if (pl.id === this.myId) return;
-      const slot = slots[clamp(total - 1 - i, 0, slots.length - 1)] || lanGridSlot(0, total);
-      this.ghosts.push(this.makeGhost(world, pl, slot));
-    });
-    this.acc = 0;
-    this.raceStartAt = performance.now();
-  },
-
-  makeGhost(world, pl, slot) {
-    const def = CAR_BY_ID[pl.car] || CAR_BY_ID.hatch;
-    const mesh = buildCarMesh(def, world.envMap, { night: world.theme.night });
-    const idx = Math.floor((((slot.t % 1) + 1) % 1) * world.track.total);
-    const s = world.track.sampleAt(idx);
-    const pos = new THREE.Vector3(s.p.x + s.n.x * slot.lane, s.p.y, s.p.z + s.n.z * slot.lane);
-    const heading = Math.atan2(s.t.x, s.t.z);
-    mesh.position.copy(pos);
-    mesh.rotation.order = 'YXZ';
-    mesh.rotation.y = heading;
-    const tag = lanNameSprite(pl.name);
-    tag.position.set(0, 2.6, 0);
-    mesh.add(tag);
-    world.scene.add(mesh);
-    const now = performance.now();
-    const minLapT = world.track.length / this.maxMS() + LAN_GUARD.lapSlack;
-    return { id: pl.id, name: pl.name, mesh, pos, heading, from: pos.clone(), to: pos.clone(),
-      fromH: heading, dH: 0, mix: 1, dur: this.snap, spd: 0, spin: 0, lap: 0, prog: 0,
-      stamp: now, minLapT, lapAt: now - minLapT * 1000, teleports: 0, teleportAt: 0 };
-  },
-
-  syncGhosts() {
-    if (!this.raceWorld || Game.mode !== 'race' || !Game.lanMode) return;
-    const ids = new Set(this.players.map(p => p.id));
-    for (let i = this.ghosts.length - 1; i >= 0; i--) {
-      if (!ids.has(this.ghosts[i].id)) {
-        this.raceWorld.scene.remove(this.ghosts[i].mesh);
-        this.ghosts.splice(i, 1);
-      }
-    }
-    const have = new Set(this.ghosts.map(g => g.id));
-    const total = this.players.length;
-    this.players.forEach((pl, i) => {
-      if (pl.id === this.myId || have.has(pl.id)) return;
-      this.ghosts.push(this.makeGhost(this.raceWorld, pl, lanGridSlot(clamp(total - 1 - i, 0, 3), total)));
-    });
-    if (Game.player) Game.all = [Game.player].concat(this.ghosts);
-  },
-
-  clearGhosts() {
-    for (const g of this.ghosts) if (g.mesh && g.mesh.parent) g.mesh.parent.remove(g.mesh);
-    this.ghosts = [];
-    this.raceWorld = null;
-  },
-
-  applyState(m) {
-    if (m.id === this.myId) return;
-    const g = this.ghosts.filter(x => x.id === m.id)[0];
-    if (!g) return;
-    const now = performance.now();
-    const dt = g.stamp ? clamp((now - g.stamp) / 1000, 0.02, 1.5) : this.snap;
-    g.stamp = now;
-    const x = Number(m.x), y = Number(m.y), z = Number(m.z), h = Number(m.h);
-    if (!isFinite(x) || !isFinite(z)) return;
-    g.from.copy(g.pos);
-    g.to.set(x, isFinite(y) ? y : g.pos.y, z);
-    g.fromH = g.heading;
-    g.dH = isFinite(h) ? lanShortAngle(g.heading, h) : 0;
-    g.dur = clamp(this.snap, 0.05, 0.3);
-    g.mix = 0;
-
-    const allowed = this.maxMS() * dt + LAN_GUARD.jumpSlack;
-    const jump = g.pos.distanceTo(g.to);
-    if (jump > allowed) {
-      let canTeleport = false;
-      if (jump > LAN_GUARD.teleport && jump <= LAN_GUARD.hardJump) {
-        if (now - g.teleportAt > LAN_GUARD.teleportWindow * 1000) g.teleports = 0;
-        g.teleports++;
-        g.teleportAt = now;
-        canTeleport = g.teleports <= LAN_GUARD.teleportBurst;
-      }
-      if (canTeleport) {
-        g.pos.copy(g.to);
-        g.heading = isFinite(h) ? h : g.heading;
-        g.mix = 1;
-      } else {
-        this.clampHop(g, allowed);
-      }
-    }
-
-    const repV = Number(m.v);
-    g.spd = isFinite(repV) ? clamp(repV, 0, this.maxMS() * 3.6) : 0;
-
-    const want = isFinite(Number(m.lap)) ? Math.max(0, Math.floor(Number(m.lap))) : g.lap;
-    if (want > g.lap) {
-      const budget = Math.floor((now - g.lapAt) / (g.minLapT * 1000));
-      const add = Math.min(want - g.lap, Math.max(0, budget));
-      if (add > 0) {
-        g.lap += add;
-        g.lapAt += add * g.minLapT * 1000;
-      }
-    } else if (want < g.lap) {
-      g.lap = want;
-      g.lapAt = now;
-    }
-    const pr = clamp(isFinite(Number(m.pr)) ? Number(m.pr) : 0, 0, 1);
-    g.prog = g.lap + pr;
-  },
-
-  clampHop(g, allowed) {
-    const d = g.to.distanceTo(g.from);
-    if (d < 0.001) return;
-    g.to.sub(g.from).multiplyScalar(Math.min(allowed, d) / d).add(g.from);
-  },
-
-  updateGhosts(dt) {
-    for (const g of this.ghosts) {
-      if (g.mix < 1) {
-        g.mix = Math.min(1, g.mix + dt / g.dur);
-        const k = g.mix;
-        g.pos.lerpVectors(g.from, g.to, k);
-        g.heading = g.fromH + g.dH * k;
-      }
-      g.mesh.position.copy(g.pos);
-      g.mesh.rotation.y = g.heading;
-      const ud = g.mesh.userData;
-      if (ud.wheels) {
-        g.spin += g.spd / 3.6 * dt / 0.35;
-        ud.wheels.forEach(w => { w.rotation.x = g.spin; });
-      }
-    }
-  },
-
-  sendState() {
-    const p = Game.player;
-    // 只在正式比赛中上传：烧胎、倒计时、暂停、完赛都不发，省掉大量无效包
-    if (!p || Game.state !== 'running' || Game.paused) return;
-    // 死区去重：位置几乎没动、速度没变、圈数进度没变就不发
-    const L = this._last;
-    if (L && Math.abs(p.pos.x - L.x) < 0.5 && Math.abs(p.pos.z - L.z) < 0.5
-      && Math.abs(p.speedKmh - L.v) < 4 && p.lap === L.lap && Math.abs(p.prevT - L.pr) < 0.02) return;
-    L.x = p.pos.x; L.z = p.pos.z; L.v = p.speedKmh; L.lap = p.lap; L.pr = p.prevT;
-    this._sendRaw({
-      t: 'state', id: this.myId,
-      x: +p.pos.x.toFixed(1), y: +p.pos.y.toFixed(1), z: +p.pos.z.toFixed(1),
-      h: +p.heading.toFixed(3), v: Math.round(p.speedKmh),
-      lap: p.lap, pr: +p.prevT.toFixed(3),
-    });
-  },
-
-  tick(dt) {
-    if (!this.active) return;
-    if (Game.mode !== 'race' || !Game.lanMode) return;
-    this.acc += dt;
-    if (this.acc >= 0.08) {
-      this.acc = 0;
-      this.sendState();
-    }
-    if (!Game.paused && this.ghosts.length) this.updateGhosts(dt);
-  },
-
-  /* ---------- 房间界面 ---------- */
-  msg(text) {
-    const el = $('#lan-msg');
-    if (el) el.textContent = text || '';
-  },
-
-  _renderConnState() {
-    const el = $('#lan-conn-state');
-    if (!el) return;
-    const map = {
-      idle: '未连接', connecting: '连接服务器中…', connected: '已连接服务器', error: '连接异常',
-    };
-    el.textContent = map[this._status] || '';
-    el.className = 'lan-conn-state ' + this._status;
-  },
-
-  refreshRoom() {
-    const n = this.players.length;
-    if (this.role === 'host') {
-      $('#lan-room-title').textContent = '房间 · 房主' + (this.roomId ? ' · ' + this.roomId : '');
-      $('#lan-room-desc').textContent = `把房间号发给好友即可加入 · 当前 ${n}/${this.maxPlayers} 人`;
-    } else {
-      $('#lan-room-title').textContent = '房间 · 成员' + (this.roomId ? ' · ' + this.roomId : '');
-      $('#lan-room-desc').textContent = `等待房主开赛 · 当前 ${n}/${this.maxPlayers} 人`;
-    }
-    $('#lan-count').textContent = n + '/' + this.maxPlayers;
-
-    const list = $('#lan-players');
-    if (!this.players.length) {
-      list.innerHTML = `<div class="lan-empty">${this._status === 'connected'
-        ? '等待房主创建房间后把房间号发给你' : '正在连接服务器…'}</div>`;
-    } else {
-      list.innerHTML = this.players.map((p, i) => `
-        <div class="lan-player">
-          <div class="idx">${i + 1}</div>
-          <div class="nm">${lanEsc(p.name)}${p.id === this.myId ? '<i>我</i>' : ''}</div>
-          <div class="car">${lanEsc((CAR_BY_ID[p.car] || CAR_BY_ID.hatch).name)}</div>
-        </div>`).join('');
-    }
-
-    const maps = $('#lan-maps');
-    maps.innerHTML = LAN_MAPS.map(m => `
-      <div class="lan-map${m.id === this.mapId ? ' on' : ''}" data-map="${m.id}">
-        <div class="t">${m.name}</div>
-        <div class="s">${m.sub}</div>
-        <div class="k">${m.type === 'mountain' ? '弯道多' : m.type === 'highway' ? '直线多' : '弯直均衡'} · ${m.laps} 圈</div>
-      </div>`).join('');
-    if (this.role === 'host') {
-      $$('.lan-map', maps).forEach(el => {
-        el.onclick = () => { this.mapId = el.dataset.map; this.refreshRoom(); AudioX.blip(560, 0.05, 0.06, 'square'); };
-      });
-    }
-
-    // 连接面板只在身份变化时重建，避免冲掉正在输入的内容
-    const key = this.role + '|' + this.roomId;
-    if (key !== this._connKey) {
-      this._connKey = key;
-      this.buildConn();
-    }
-
-    const btn = $('#lan-start');
-    if (this.role === 'host') {
-      btn.disabled = this.players.length < 2;
-      btn.textContent = this.players.length < 2 ? '至少需要 2 名玩家' : '开始比赛（' + this.players.length + ' 人）';
-    } else {
-      btn.disabled = true;
-      btn.textContent = '等待房主开始';
-    }
-    this._renderConnState();
-  },
-
-  buildConn() {
-    const box = $('#lan-conn');
-    if (!box) return;
-    if (this.role === 'host') {
-      const code = this.roomId || '……';
-      box.innerHTML = `
-        <h4><span>房间号</span><span id="lan-conn-state"></span></h4>
-        <div class="lan-step">
-          <div class="lan-step-t">把下面的房间号告诉好友，让他们输入房间号加入</div>
-          <div class="lan-roomcode">${lanEsc(code)}</div>
-          <div class="lan-row2">
-            <button class="btn" id="lan-copy1">复制房间号</button>
-          </div>
-        </div>
-        <div class="lan-step">
-          <div class="lan-step-t">连接状态</div>
-          <div class="lan-conn-hint">${lanEsc(lanServerUrl())}</div>
-        </div>`;
-      const copyBtn = $('#lan-copy1');
-      if (copyBtn) copyBtn.onclick = () => this.copy(this.roomId);
-    } else {
-      box.innerHTML = `
-        <h4><span>房间号</span><span id="lan-conn-state"></span></h4>
-        <div class="lan-step">
-          <div class="lan-step-t">房间号</div>
-          <div class="lan-roomcode">${lanEsc(this.roomId || '……')}</div>
-        </div>
-        <div class="lan-step">
-          <div class="lan-step-t">连接状态</div>
-          <div class="lan-conn-hint">${lanEsc(lanServerUrl())}</div>
-        </div>`;
-    }
-    this._renderConnState();
-  },
-
-  copy(text) {
-    if (!text || text.length < 2) { this.msg('还没有可复制的内容'); return; }
-    const done = () => this.msg('已复制到剪贴板');
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, () => this.copyFallback(text, done));
-    } else {
-      this.copyFallback(text, done);
-    }
-  },
-  copyFallback(text, done) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); done(); } catch (_) { this.msg('复制失败，请长按手动选择'); }
-    document.body.removeChild(ta);
-  },
-
-  /* ---------- 排行榜界面 ---------- */
-  renderBoard() {
-    const tabs = $('#lan-board-tabs');
-    tabs.innerHTML = LAN_MAPS.map(m =>
-      `<button data-map="${m.id}" class="${m.id === this.boardMap ? 'on' : ''}">${m.name}</button>`).join('');
-    $$('button', tabs).forEach(b => {
-      b.onclick = () => { this.boardMap = b.dataset.map; this.renderBoard(); };
-    });
-    const list = this.board(this.boardMap).slice().sort((a, b) => a.time - b.time);
-    const box = $('#lan-board-list');
-    if (!list.length) {
-      box.innerHTML = '<div class="lan-empty">这张图还没有成绩，跑完一场多人比赛就会出现在这里</div>';
-      return;
-    }
-    box.innerHTML = list.map((e, i) => `
-      <div class="lan-row${i < 3 ? ' top' + (i + 1) : ''}">
-        <div class="r">${i + 1}</div>
-        <div class="nm">${lanEsc(e.name)}</div>
-        <div class="car">${lanEsc(e.car || '—')}</div>
-        <div class="tm">${fmtTime(e.time)}</div>
-      </div>`).join('');
-  },
-};
-
-/* ---------------- 界面绑定 ---------------- */
-(function lanBoot() {
-  const create = $('#lan-create');
-  if (!create) return;
-  create.onclick = () => LAN.createRoom();
-  $('#lan-join').onclick = () => LAN.joinRoom();
-  $('#lan-openboard').onclick = () => UI.goto('lanboard');
-  $('#lan-leave').onclick = () => { UI.goto('home'); LAN.leave(); };
-  $('#lan-board-back').onclick = () => UI.goto('lan');
-  $('#lan-start').onclick = () => LAN.startRace();
-  LAN.refreshHub();
-
-  // 每帧推进网络同步（比赛状态下发送自身状态、插值对手车）
-  const baseUpdate = Game.update;
-  Game.update = function (dt) {
-    baseUpdate.call(this, dt);
-    LAN.tick(dt);
-  };
-
-  window.addEventListener('beforeunload', () => {
-    try { LAN._sendRaw({ t: 'leave', id: LAN.myId }); } catch (_) {}
-  });
-})();
-/* ============================================================
-   娱乐：十张自由计时地图（六个超长 / 四个短图）
-   不计货币、没有对手，只比圈速；记录每天清空一次
-   ============================================================ */
-
-const FUN_MAPS = [
-  { id: 'fun-mtn', name: '云海盘山', sub: '山道 · 弯多坡陡', theme: 'dawn', tag: '超长', km: 4.8,
-    laps: 2, rivals: 0, diff: 1, seed: 211, rx: 500, rz: 430, wob: 0.32, hill: 18, width: 13,
-    pts: 30, harm: [4, 7, 11], noBuild: true, reward: 0 },
-  { id: 'fun-hwy', name: '曙光长直', sub: '高速 · 长直线', theme: 'coast', tag: '超长', km: 3.8,
-    laps: 2, rivals: 0, diff: 1, seed: 223, rx: 860, rz: 240, wob: 0.06, hill: 3, width: 20,
-    pts: 16, harm: [3, 5, 7], reward: 0 },
-  { id: 'fun-city', name: '雨夜长街', sub: '城市 · 弯直均衡', theme: 'city', tag: '超长', km: 4.2,
-    laps: 1, rivals: 0, diff: 1, seed: 237, rx: 640, rz: 500, wob: 0.18, hill: 8, width: 16,
-    pts: 20, harm: [3, 6, 9], reward: 0 },
-  { id: 'fun-canyon', name: '峡谷远征', sub: '荒漠 · 起伏长弯', theme: 'desert', tag: '超长', km: 4.4,
-    laps: 2, rivals: 0, diff: 1, seed: 251, rx: 560, rz: 470, wob: 0.26, hill: 22, width: 14,
-    pts: 26, harm: [4, 6, 9], reward: 0 },
-  { id: 'fun-coast', name: '环岛公路', sub: '海岸 · 高速巡航', theme: 'sunset', tag: '超长', km: 3.8,
-    laps: 1, rivals: 0, diff: 1, seed: 263, rx: 700, rz: 400, wob: 0.14, hill: 5, width: 17,
-    pts: 22, harm: [3, 5, 8], reward: 0 },
-  { id: 'fun-alps', name: '雪岭回环', sub: '夜间 · 连续发卡', theme: 'night', tag: '超长', km: 4.8,
-    laps: 2, rivals: 0, diff: 1, seed: 277, rx: 520, rz: 520, wob: 0.24, hill: 26, width: 14,
-    pts: 24, harm: [5, 8, 11], reward: 0 },
-
-  { id: 'fun-loop', name: '旧城窄巷', sub: '街巷 · 短打快跑', theme: 'city', tag: '短图', km: 1.4,
-    laps: 3, rivals: 0, diff: 1, seed: 307, rx: 205, rz: 175, wob: 0.22, hill: 3, width: 15,
-    pts: 16, harm: [3, 5, 7], reward: 0 },
-  { id: 'fun-park', name: '湖畔环道', sub: '郊野 · 平缓散步', theme: 'coast', tag: '短图', km: 1.4,
-    laps: 3, rivals: 0, diff: 1, seed: 311, rx: 230, rz: 185, wob: 0.12, hill: 4, width: 16,
-    pts: 16, harm: [3, 5, 7], reward: 0 },
-  { id: 'fun-dock', name: '港口折返', sub: '码头 · 直角常客', theme: 'sunset', tag: '短图', km: 1.6,
-    laps: 2, rivals: 0, diff: 1, seed: 331, rx: 215, rz: 160, wob: 0.26, hill: 1.5, width: 14,
-    pts: 18, harm: [4, 6, 9], reward: 0 },
-  { id: 'fun-hill', name: '山脚短途', sub: '丘陵 · 起伏不歇', theme: 'desert', tag: '短图', km: 1.8,
-    laps: 3, rivals: 0, diff: 1, seed: 347, rx: 195, rz: 210, wob: 0.30, hill: 9, width: 13,
-    pts: 18, harm: [4, 7, 10], reward: 0 },
-];
-FUN_MAPS.forEach(m => { LEVEL_BY_ID[m.id] = m; });
-const FUN_MAP_BY_ID = {};
-FUN_MAPS.forEach(m => { FUN_MAP_BY_ID[m.id] = m; });
-
-/* 本地日期，用来判断今天是否换过天 */
-function funDayKey() {
-  const d = new Date();
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-}
-
-const Fun = {
-  /* 跨天就把圈速记录清空；返回 true 表示刚刚清过 */
-  checkDay() {
-    if (!SAVE.fun) SAVE.fun = { day: '', best: {} };
-    if (!SAVE.fun.best || typeof SAVE.fun.best !== 'object') SAVE.fun.best = {};
-    const today = funDayKey();
-    if (SAVE.fun.day === today) return false;
-    SAVE.fun.day = today;
-    SAVE.fun.best = {};
-    persist(true);
-    return true;
-  },
-
-  best(mapId) {
-    this.checkDay();
-    return SAVE.fun.best[mapId] || null;
-  },
-
-  /* 返回本次是否刷新了今日总用时 */
-  record(mapId, run, lap) {
-    if (!FUN_MAP_BY_ID[mapId]) return false;
-    this.checkDay();
-    const cur = SAVE.fun.best[mapId] || { run: null, lap: null };
-    let bestRun = false;
-    if (isFinite(run) && run > 0 && (cur.run == null || run < cur.run)) { cur.run = run; bestRun = true; }
-    if (isFinite(lap) && lap > 0 && (cur.lap == null || lap < cur.lap)) cur.lap = lap;
-    SAVE.fun.best[mapId] = cur;
-    persist(true);
-    return bestRun;
-  },
-
-  render() {
-    this.checkDay();
-    const grid = $('#fun-grid');
-    grid.innerHTML = '';
-    FUN_MAPS.forEach(m => {
-      const rec = SAVE.fun.best[m.id];
-      const th = THEMES[m.theme];
-      const c1 = '#' + new THREE.Color(th.sky[0]).getHexString();
-      const c2 = '#' + new THREE.Color(th.sky[1]).getHexString();
-      const card = document.createElement('div');
-      card.className = 'level-card';
-      card.innerHTML = `
-        <div class="art" style="background:linear-gradient(160deg,${c1} 0%,${c2} 60%,#0b0e15 100%)"></div>
-        <div class="stars">${rec && rec.run != null ? '★' : ''}</div>
-        <div class="info">
-          <h4>${m.name}</h4>
-          <div class="meta"><span>${m.tag}</span><span>${m.km.toFixed(1)} km</span><span>${m.laps} 圈</span></div>
-          <div class="best">${rec && rec.run != null
-            ? '今日 ' + fmtTime(rec.run) + ' · 单圈 ' + fmtTime(rec.lap)
-            : '今日未跑 · 不计货币'}</div>
-        </div>
-        <div class="road-strip"></div>`;
-      card.onclick = () => Game.start(m.id, { fun: true });
-      grid.appendChild(card);
-    });
-  },
-};
 </script>
 </body>
 </html>
