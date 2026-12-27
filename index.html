@@ -1897,6 +1897,7 @@ const Game = {
     const world = new World(lv);
     this.world = world;
     DriftFX.init(world);
+    NitroFX.init(world);
 
     const perf = perfOf(SAVE.current);
     const def = CAR_BY_ID[SAVE.current];
@@ -1980,6 +1981,7 @@ const Game = {
 
   teardown() {
     DriftFX.dispose();
+    NitroFX.dispose();
     GhostFX.dispose();
     if (typeof LAN !== 'undefined') LAN.clearGhosts();
     if (this.world) {
@@ -2123,6 +2125,20 @@ const Game = {
     // 玩家
     const info = updatePlayer(p, dt, Input);
     DriftFX.update(dt, p, p.drift * (p.onRoad ? 1 : 0.7) + (p.speedKmh > 30 ? 0.2 * p.hbMix : 0));
+    // 氮气粒子 + 动态光（粒子与光每帧按 sin(t*60+x*10)+random() 高频抖动）
+    NitroFX.update(dt, p, p.nitroOn, this.time);
+    // 漂移结束 → 小喷：长按手刹 0.5 秒后松开才结算（补氮气 + 橙色爆开）
+    // 按住期间累计时长，松手时满 0.5 秒触发；不足 0.5 秒松手作废重来
+    if (Input.handbrake) {
+      p._hbHold = (p._hbHold || 0) + dt;
+    } else if (p._hbHold >= 0.5) {
+      p._hbHold = 0;
+      NitroFX.burst(p, 0.25);
+      AudioX.nitroBurst();
+      toast('漂移小喷 +25% 氮气');
+    } else {
+      p._hbHold = 0;
+    }
     if (this.funMode) this.trackLaps(p);
 
     // 名次
@@ -3204,6 +3220,8 @@ const SKY_HDR_FILES = {
 const THEME_SKY = { coast: 'day', desert: 'day', sunset: 'dusk', dawn: 'dusk', night: 'night', city: 'night' };
 // 背景整体曝光（真机反馈背景太亮）：加载后乘在 RGB 上，雾色采样在压暗后取，衔接保持一致
 const SKY_DIM = 0.6;
+// HDR 背景生效时的雾密度系数（真机反馈雾太浓），1 为原浓度
+const SKY_FOG_DIM = 0.6;
 
 /** 按地图名+副标题的关键词决定时间段；无时间段词时按主题回退 */
 function skyKeyForMap(name, sub, themeId) {
@@ -3233,25 +3251,36 @@ const SkyHDR = {
     this.waiters.push({ key, world });
     if (c.started) return;
     c.started = true;
+    // 保持默认 HalfFloatType：Float 纹理在手机 WebView 的 GLES 上常缺浮点线性过滤扩展，
+    // 纹理不完整时背景直接不渲染（真机反馈），官方 RGBE 背景示例也是 HalfFloat
     const loader = new THREE.RGBELoader();
-    loader.type = THREE.FloatType;          // 雾色采样需要真数值（HalfFloat 输出是位模式）
     loader.load(SKY_DIR + SKY_HDR_FILES[key], (tex) => {
-      tex.mapping = THREE.EquirectangularReflectionMapping;
-      // 整体压暗（真机反馈背景太亮）；只乘 RGB，雾色采样在压暗后取保持衔接
-      const d = tex.image.data;
-      for (let i = 0; i < d.length; i++) if (i % 4 !== 3) d[i] *= SKY_DIM;
-      c.tex = tex;
-      c.horizon = skyHorizonColor(tex);
-      c.state = 'ready';
+      try {
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        // 整体压暗（真机反馈背景太亮）：HalfFloat 输出是位模式，解码→乘→编码回写；只动 RGB
+        const d = tex.image.data;
+        for (let i = 0; i < d.length; i += 4) {
+          d[i] = floatToHalf(halfToFloat(d[i]) * SKY_DIM);
+          d[i + 1] = floatToHalf(halfToFloat(d[i + 1]) * SKY_DIM);
+          d[i + 2] = floatToHalf(halfToFloat(d[i + 2]) * SKY_DIM);
+        }
+        c.tex = tex;
+        c.horizon = skyHorizonColor(tex);
+        c.state = 'ready';
+      } catch (e) {
+        c.state = 'failed';
+      }
       this.waiters = this.waiters.filter(w => {
         if (w.key !== key || w.world.dead) return false;
         this.apply(w.world, w.key);
         return false;
       });
-    }, undefined, () => {
-      c.state = 'failed';
-      this.waiters = this.waiters.filter(w => w.key !== key);
-    });
+      }, undefined, () => {
+        c.state = 'failed';
+        this.waiters = this.waiters.filter(w => w.key !== key);
+        // 失败不再是静默回退：给个可见提示，方便区分「网络/权限问题」和「正常回退」
+        if (typeof toast === 'function') toast('天空背景加载失败，使用默认天空');
+      });
   },
 
   apply(world, key) {
@@ -3261,6 +3290,9 @@ const SkyHDR = {
     world.scene.background = c.tex;
     world.scene.backgroundBlurriness = 0.3;  // 这一版对 equirect 背景不生效，见上方注释
     if (c.horizon) world.scene.fog.color.copy(c.horizon);
+    // 背景清晰后浓雾更显闷（真机反馈）：雾密度同步调薄，只调一次防连乘
+    if (world._fogBase == null) world._fogBase = world.scene.fog.density;
+    world.scene.fog.density = world._fogBase * SKY_FOG_DIM;
   },
 };
 
@@ -3271,13 +3303,17 @@ function skyHorizonColor(tex) {
   const img = tex.image;
   if (!img || !img.data) return null;
   const { data, width, height } = img;
+  const isHalf = data instanceof Uint16Array;   // RGBELoader 默认输出半浮点位模式
   let r = 0, g = 0, b = 0, n = 0;
   const yMid = Math.floor(height * 0.5);
   for (let y = yMid - 10; y <= yMid - 4; y++) {
     if (y < 0) continue;
     for (let x = 0; x < width; x += 2) {
       const i = (y * width + x) * 4;
-      r += Math.min(data[i], 1.2); g += Math.min(data[i + 1], 1.2); b += Math.min(data[i + 2], 1.2);
+      const vr = isHalf ? halfToFloat(data[i]) : data[i];
+      const vg = isHalf ? halfToFloat(data[i + 1]) : data[i + 1];
+      const vb = isHalf ? halfToFloat(data[i + 2]) : data[i + 2];
+      r += Math.min(vr, 1.2); g += Math.min(vg, 1.2); b += Math.min(vb, 1.2);
       n++;
     }
   }
@@ -3285,6 +3321,32 @@ function skyHorizonColor(tex) {
   const c = new THREE.Color(r / n, g / n, b / n).convertLinearToSRGB();
   c.r = Math.min(c.r, 0.9); c.g = Math.min(c.g, 0.9); c.b = Math.min(c.b, 0.9);
   return c;
+}
+
+/* HalfFloat（Uint16Array 位模式）↔ 单精度：压暗与雾色采样前把半浮点解码成真数值 */
+function halfToFloat(h) {
+  const s = (h & 0x8000) >> 15;
+  const e = (h & 0x7c00) >> 10;
+  const m = h & 0x03ff;
+  if (e === 0) return (s ? -1 : 1) * m * 6.103515625e-5;          // 次正规
+  if (e === 0x1f) return m ? NaN : (s ? -1 : 1) * Infinity;
+  return (s ? -1 : 1) * Math.pow(2, e - 15) * (1 + m / 1024);
+}
+
+const _f32 = new Float32Array(1);
+const _i32 = new Int32Array(_f32.buffer);
+function floatToHalf(v) {
+  if (!(v >= 0)) return 0;                 // HDR 数据恒正，负值/NaN 归 0
+  if (v >= 65504) return 0x7c00;           // 上溢 → +Inf
+  if (v < 6.103515625e-8) return 0;        // 下溢
+  _f32[0] = v;
+  const x = _i32[0];
+  const s = (x >>> 16) & 0x8000;
+  let e = ((x >>> 23) & 0xff) - 127 + 15;
+  let m = x & 0x007fffff;
+  if (e <= 0) { m = (m | 0x800000) >> (1 - e); return s | (m >> 13); }
+  if (e >= 0x1f) return s | 0x7c00;
+  return s | (e << 10) | (m >> 13);
 }
 /* ============================================================
    极速狂飙 ASPHALT RUSH — gltf 模块
@@ -3552,23 +3614,9 @@ function buildCarMeshFromGLB(carDef, envMap, opts) {
   shadow.userData.noGhost = true;
   g.add(shadow);
 
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0x66d4ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const flames = [];
-  for (const sx of [1, -1]) {
-    const f = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.7, 8), flameMat);
-    f.rotation.x = Math.PI / 2;
-    f.position.set(sx * cfg.wid * 0.17, cfg.low + 0.12, -hl - 0.42);
-    f.visible = false;
-    f.userData.noGhost = true;
-    g.add(f);
-    flames.push(f);
-  }
-
   g.userData = {
     wheels, cfg, body: carDef.body,
-    flames, shadow, headMat, tailMat,
+    shadow, headMat, tailMat,
   };
   return g;
 }
@@ -3807,22 +3855,7 @@ function buildCarMeshProcedural(carDef, envMap, opts) {
   shadow.userData.noGhost = true;
   g.add(shadow);
 
-  // 氮气火焰
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0x66d4ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const flames = [];
-  for (const sx of [1, -1]) {
-    const f = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.7, 8), flameMat);
-    f.rotation.x = Math.PI / 2;
-    f.position.set(sx * 0.34, cfg.low + 0.12, -hl - 0.42);
-    f.visible = false;
-    f.userData.noGhost = true;
-    g.add(f);
-    flames.push(f);
-  }
-
-  g.userData = { wheels, cfg, body, flames, shadow, headMat, tailMat };
+  g.userData = { wheels, cfg, body, shadow, headMat, tailMat };
   return g;
 }
 
@@ -3856,6 +3889,7 @@ class CarEntity {
     this.stallTimer = 0;    // 烧胎过热的起步打滑时间
     this.hbMix = 0;         // 手刹漂移过渡进度 0..1
     this.hbTopMix = 0;      // 车速 210 以上漂移补偿的过渡进度 0..1
+    this._hbHold = 0;      // 手刹按住时长累计（满 2 秒松开才判定漂移结束触发小喷）
   }
   get speedKmh() { return this.vel.length() * 3.6; }
   forward(out) {
@@ -4110,6 +4144,224 @@ const DriftFX = {
   },
 };
 
+/* ---------------- 氮气特效：粒子 + 动态光 ----------------
+   锥形火焰已废弃，改为：
+   1) Points 粒子池：氮气（蓝）持续喷，漂移结束的小喷（橙）一次性爆开
+   2) 挂在车体上的 PointLight 动态光，颜色随状态切蓝/橙
+   颜色统一 multiplyScalar(2.2) 拉爆，材质 toneMapped:false + 加法混合，
+   超亮值直接冲进 PostFX 亮部提取，配合 Bloom 出光晕。
+   高频抖动：sin(t*60 + x*10) + random()。 */
+const NitroFX = {
+  world: null, points: null, light: null, mat: null,
+  emit: 0, acc: 0, t: 0,
+  pool: [], cursor: 0, N: 0,
+  pos: null, col: null, siz: null, life: null,
+  br: null, bg: null, bb: null,
+  vx: null, vy: null, vz: null, max: null,
+
+  init(world) {
+    this.dispose();
+    this.world = world;
+    this.t = 0;
+    // 粒子纹理：中心实、边缘虚的柔光点
+    if (!TEX.nitro) {
+      TEX.nitro = canvasTex(64, 64, (g, W, H) => {
+        const grd = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2);
+        grd.addColorStop(0, 'rgba(255,255,255,1)');
+        grd.addColorStop(0.35, 'rgba(255,255,255,0.65)');
+        grd.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grd; g.fillRect(0, 0, W, H);
+      });
+    }
+    // 池大小随画质档位缩放
+    this.N = QUALITY === 0 ? 48 : QUALITY === 1 ? 80 : 128;
+    this.pos = new Float32Array(this.N * 3);
+    this.col = new Float32Array(this.N * 3);
+    this.br = new Float32Array(this.N);
+    this.bg = new Float32Array(this.N);
+    this.bb = new Float32Array(this.N);
+    this.siz = new Float32Array(this.N);
+    this.life = new Float32Array(this.N);
+    this.max = new Float32Array(this.N);
+    this.vx = new Float32Array(this.N);
+    this.vy = new Float32Array(this.N);
+    this.vz = new Float32Array(this.N);
+    this.pool = [];
+    for (let i = 0; i < this.N; i++) this.pool.push({ on: false });
+    this.cursor = 0;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(this.siz, 1));
+    geo.setDrawRange(0, 0);
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: TEX.nitro } },
+      vertexShader: `attribute float aSize;
+        varying vec3 vC;
+        void main(){
+          vC = color;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * (300.0 / max(1.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `uniform sampler2D uMap;
+        varying vec3 vC;
+        void main(){
+          vec4 t = texture2D(uMap, gl_PointCoord);
+          gl_FragColor = vec4(vC * t.a, t.a);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, vertexColors: true,
+    });
+    this.points = new THREE.Points(geo, this.mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 3;
+    world.scene.add(this.points);
+    // 动态光：挂车体尾部，颜色/强度随氮气与小喷切换
+    this.light = new THREE.PointLight(0x66d4ff, 0, 14, 1.6);
+    this.light.color.multiplyScalar(2.2);
+    this.light.visible = false;
+    world.scene.add(this.light);
+    this.emit = 0; this.acc = 0;
+  },
+
+  /** 漂移结束触发小喷：橙色爆开 + 补氮气（补量由调用方给） */
+  burst(car, addNos) {
+    if (!this.world || !car) return;
+    const cfg = car.mesh.userData.cfg;
+    const hl = cfg.len * 0.5;
+    const f = car.forward();
+    const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
+    const tx = car.pos.x - f.x * (hl + 0.5), tz = car.pos.z - f.z * (hl + 0.5);
+    // 一次爆 26 颗，从车尾向四周炸开
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 4 + Math.random() * 7;
+      const k = this._spawn();
+      if (k < 0) break;
+      const i3 = k * 3;
+      this.pos[i3] = tx + (Math.random() - 0.5) * 0.8;
+      this.pos[i3 + 1] = car.pos.y + cfg.low + 0.2 + Math.random() * 0.4;
+      this.pos[i3 + 2] = tz + (Math.random() - 0.5) * 0.8;
+      this.vx[k] = Math.cos(a) * sp - f.x * 6;
+      this.vy[k] = 0.8 + Math.random() * 2.4;
+      this.vz[k] = Math.sin(a) * sp - f.z * 6;
+      this.max[k] = 0.45 + Math.random() * 0.35;
+      this.life[k] = 0;
+      this.siz[k] = (0.5 + Math.random() * 0.5) * 2.2;
+      this.br[k] = 1.0; this.bg[k] = 0.52; this.bb[k] = 0.22;  // 橙
+      this.pool[k].on = true;
+    }
+    // 动态光橙色闪一下
+    this.light.color.setRGB(1.0, 0.52, 0.22).multiplyScalar(2.2);
+    this.light.intensity = 7.5;
+    this.emit = 0.5;   // 之后切回氮气蓝
+    if (addNos && car.nos != null) car.nos = Math.min(car.perf.nosCap, car.nos + addNos);
+  },
+
+  _spawn() {
+    for (let i = 0; i < this.N; i++) {
+      const k = (this.cursor + i) % this.N;
+      if (!this.pool[k].on) { this.cursor = (k + 1) % this.N; return k; }
+    }
+    return -1;
+  },
+
+  /** car: 玩家车实体；nitro: 是否正在氮气；t: 累计时间 */
+  update(dt, car, nitro, t) {
+    if (!this.world || !car || !this.points) return;
+    this.t = t;
+    const cfg = car.mesh.userData.cfg;
+    const hl = cfg.len * 0.5;
+    const f = car.forward();
+    const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
+    // 动态光挂车尾
+    this.light.position.set(
+      car.pos.x - f.x * (hl + 0.5),
+      car.pos.y + cfg.low + 0.35,
+      car.pos.z - f.z * (hl + 0.5)
+    );
+    this.light.visible = nitro || this.emit > 0;
+    // 氮气持续喷射：蓝粒子从两个排气口向后拖
+    if (nitro) {
+      this.acc += dt * 55;
+      while (this.acc > 1) {
+        this.acc -= 1;
+        for (const sx of [1, -1]) {
+          const k = this._spawn();
+          if (k < 0) break;
+          const i3 = k * 3;
+          const px = car.pos.x - f.x * (hl + 0.3) + rx * sx * cfg.wid * 0.17;
+          const pz = car.pos.z - f.z * (hl + 0.3) - rz * sx * cfg.wid * 0.17;
+          this.pos[i3] = px;
+          this.pos[i3 + 1] = car.pos.y + cfg.low + 0.18;
+          this.pos[i3 + 2] = pz;
+          this.vx[k] = -f.x * (7 + Math.random() * 4) + (Math.random() - 0.5) * 1.5;
+          this.vy[k] = 0.3 + Math.random() * 1.2;
+          this.vz[k] = -f.z * (7 + Math.random() * 4) + (Math.random() - 0.5) * 1.5;
+          this.max[k] = 0.3 + Math.random() * 0.25;
+          this.life[k] = 0;
+          this.siz[k] = (0.4 + Math.random() * 0.4) * 1.6;
+          this.br[k] = 0.4; this.bg[k] = 0.83; this.bb[k] = 1.0;  // 蓝
+          this.pool[k].on = true;
+        }
+      }
+      // 光：蓝色，按高频抖动公式呼吸
+      if (this.emit <= 0) {
+        this.light.color.setRGB(0.4, 0.83, 1.0).multiplyScalar(2.2);
+        this.light.intensity = 4.2 * (0.7 + 0.3 * Math.sin(this.t * 60 + car.pos.x * 10) + Math.random() * 0.3);
+      }
+    }
+    if (this.emit > 0) this.emit -= dt;
+    // 粒子推进 + 高频抖动：sin(t*60 + x*10) + random()
+    let dirty = false;
+    for (let i = 0; i < this.N; i++) {
+      const p = this.pool[i];
+      const i3 = i * 3;
+      if (!p.on) continue;
+      dirty = true;
+      this.life[i] += dt;
+      if (this.life[i] >= this.max[i]) { p.on = false; this.col[i3] = this.col[i3 + 1] = this.col[i3 + 2] = 0; this.siz[i] = 0; continue; }
+      this.pos[i3] += this.vx[i] * dt;
+      this.pos[i3 + 1] += this.vy[i] * dt;
+      this.pos[i3 + 2] += this.vz[i] * dt;
+      this.vy[i] -= 2.4 * dt;
+      this.vx[i] *= 1 - dt * 1.8;
+      this.vz[i] *= 1 - dt * 1.8;
+      const lr = 1 - this.life[i] / this.max[i];
+      // 高频抖动：亮度与尺寸都吃 sin(t*60 + x*10) + random()
+      const j = Math.sin(this.t * 60 + this.pos[i3] * 10) + Math.random();
+      const f2 = clamp(0.6 + j * 0.4, 0.15, 1.5);
+      this.col[i3] = this.br[i] * f2 * lr;
+      this.col[i3 + 1] = this.bg[i] * f2 * lr;
+      this.col[i3 + 2] = this.bb[i] * f2 * lr;
+      this.siz[i] *= 0.94 + 0.12 * Math.min(1, j + 1);
+    }
+    if (dirty) {
+      const g = this.points.geometry;
+      g.setDrawRange(0, this.N);
+      g.attributes.position.needsUpdate = true;
+      g.attributes.color.needsUpdate = true;
+      g.attributes.aSize.needsUpdate = true;
+    }
+    // 光强衰减回 0（无氮气无小喷时）
+    if (!nitro && this.emit <= 0) this.light.intensity *= Math.max(0, 1 - dt * 8);
+  },
+
+  dispose() {
+    if (!this.world) return;
+    const scene = this.world.scene;
+    if (this.points) {
+      scene.remove(this.points);
+      this.points.geometry.dispose();
+      this.points.material.dispose();
+      this.points = null;
+    }
+    if (this.light) { scene.remove(this.light); this.light = null; }
+    this.pool = []; this.pos = this.col = this.siz = this.life = this.vx = this.vy = this.vz = this.max = null;
+    this.world = null;
+  },
+};
+
 /* ---------------- 超车残影 ---------------- */
 const GHOST_WHITE = new THREE.Color(0xffffff);
 
@@ -4353,10 +4605,6 @@ function updatePlayer(car, dt, input) {
       if (w.userData.front) w.rotation.y = input.steer * 0.42;
     }
   }
-  if (ud.flames) ud.flames.forEach(fl => {
-    fl.visible = boosting;
-    if (boosting) fl.scale.setScalar(0.8 + Math.random() * 0.55);
-  });
   if (ud.tailMat) ud.tailMat.emissiveIntensity = input.brake > 0 ? 3.2 : (car.world.theme.night ? 2.0 : 1.0);
 
   return { near, speed01, vLong };
