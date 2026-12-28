@@ -903,6 +903,7 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
       <div class="lan-col">
         <div class="lan-box" id="lan-conn"></div>
         <button class="btn acc" id="lan-start" disabled>至少需要 2 名玩家</button>
+        <button class="btn" id="lan-quit" hidden>退出房间</button>
       </div>
     </div>
     <div class="lan-msg" id="lan-msg"></div>
@@ -1943,7 +1944,8 @@ const Game = {
     this.mode = 'race';
     this.state = 'burnout';
     this.burnT = 2.8;
-    this.countdown = 3.6;
+    // 多人联机倒计时统一 5 秒，起点由服务器 go 信号控制
+    this.countdown = lan ? 5 : 3.6;
     this.cdShown = -1;
     player.burn = 0;
     player.launch = '';
@@ -2057,6 +2059,11 @@ const Game = {
     this.updateHud();
 
     if (this.burnT <= 0) {
+      // 多人联机：等服务器 go 信号才统一进倒计时，避免各端起跑不齐
+      if (this.lanMode && typeof LAN !== 'undefined' && !LAN.goReceived) {
+        this.els.burnState.textContent = '等待所有玩家就绪…';
+        return;
+      }
       p.launch = b > 0.92 ? 'overheat' : b >= 0.55 ? 'perfect' : 'normal';
       p.mesh.rotation.z = 0;
       p.mesh.rotation.x = 0;
@@ -4573,6 +4580,7 @@ const LAN = {
   _status: 'idle',     // idle | connecting | connected | error
   pausedByHost: false, // 被房主暂停（成员端，不能私自继续）
   memberPaused: null,  // 房主端：哪个成员暂停中 {id,name}
+  goReceived: false,   // 已收到服务器 go，结束烧胎等待统一起跑
   _last: null,         // 上次上报的状态，用于死区去重
 
   /* ---------- 昵称与排行（存档） ---------- */
@@ -4759,6 +4767,7 @@ const LAN = {
     this._status = 'idle';
     this.pausedByHost = false;
     this.memberPaused = null;
+    this.goReceived = false;
     this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
   },
 
@@ -4768,6 +4777,17 @@ const LAN = {
     this.role = '';
     this.active = false;
     this.msg('');
+  },
+
+  // 房主主动解散房间：全员被踢回主页，房主身份不继承
+  dissolveRoom() {
+    if (this.role !== 'host') return;
+    if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'dissolve', id: this.myId });
+    this.reset();
+    this.role = '';
+    this.active = false;
+    this.msg('');
+    UI.goto('home');
   },
 
   _sendRaw(msg) {
@@ -4807,12 +4827,20 @@ const LAN = {
         if (m.id === this.myId) return;
         if (LAN_MAP_BY_ID[m.map]) {
           Game.start(m.map, { lan: true });
+          this._sendRaw({ t: 'ready', id: this.myId });
         }
         break;
       case 'restart':
         if (m.id === this.myId) return;
         if (LAN_MAP_BY_ID[m.map]) {
           Game.start(m.map, { lan: true });
+          this._sendRaw({ t: 'ready', id: this.myId });
+        }
+        break;
+      case 'go':
+        if (LAN_MAP_BY_ID[m.map]) {
+          // 全员就绪：结束烧胎等待，统一进 5 秒倒计时
+          this.goReceived = true;
         }
         break;
       case 'pause': {
@@ -4831,6 +4859,15 @@ const LAN = {
       }
       case 'raceover':
         if (Array.isArray(m.order)) toast('全员完赛，最终排名已生成');
+        break;
+      case 'host_change':
+        if (m.host && m.host === this.myId) {
+          this.role = 'host';
+          this.msg('你已成为新房主');
+        } else if (m.host && m.host !== this.myId) {
+          this.msg('房主已转移给另一位玩家');
+        }
+        this.refreshRoom();
         break;
       case 'room_gone':
         this.reset();
@@ -4877,7 +4914,9 @@ const LAN = {
   startRace() {
     if (!this.canStart()) { toast('至少需要 2 名玩家'); return; }
     this._sendRaw({ t: 'start', id: this.myId, map: this.mapId });
+    // 房主本地也进入就绪态：等全员 ready 收齐、收到 go 才统一起跑
     Game.start(this.mapId, { lan: true });
+    this._sendRaw({ t: 'ready', id: this.myId });
   },
 
   onFinish(t) {
@@ -4956,6 +4995,7 @@ const LAN = {
     if (!LAN_MAP_BY_ID[map]) return;
     this._sendRaw({ t: 'restart', id: this.myId, map });
     Game.start(map, { lan: true });
+    this._sendRaw({ t: 'ready', id: this.myId });
   },
   quitRace() {
     if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'leave', id: this.myId });
@@ -5201,6 +5241,8 @@ const LAN = {
     }
 
     const btn = $('#lan-start');
+    const quit = $('#lan-quit');
+    if (quit) quit.hidden = this.role !== 'host';   // 退出房间（转让房主）仅房主可见
     if (this.role === 'host') {
       btn.disabled = this.players.length < 2;
       btn.textContent = this.players.length < 2 ? '至少需要 2 名玩家' : '开始比赛（' + this.players.length + ' 人）';
@@ -5208,6 +5250,9 @@ const LAN = {
       btn.disabled = true;
       btn.textContent = '等待房主开始';
     }
+    // 顶部按钮：房主=关闭房间（解散），成员=退出房间（离开）
+    const back = $('#lan-leave');
+    if (back) back.textContent = this.role === 'host' ? '关闭房间' : '退出房间';
     this._renderConnState();
   },
 
@@ -5297,7 +5342,16 @@ const LAN = {
   create.onclick = () => LAN.createRoom();
   $('#lan-join').onclick = () => LAN.joinRoom();
   $('#lan-openboard').onclick = () => UI.goto('lanboard');
-  $('#lan-leave').onclick = () => { UI.goto('home'); LAN.leave(); };
+  $('#lan-leave').onclick = () => {
+    if (LAN.role === 'host') LAN.dissolveRoom();  // 房主：关闭房间
+    else { UI.goto('home'); LAN.leave(); }        // 成员：退出房间
+  };
+  const quit = $('#lan-quit');
+  if (quit) quit.onclick = () => {
+    // 房主退出但保留房间：房主身份自动转给加入最早的玩家
+    LAN.leave();
+    UI.goto('home');
+  };
   $('#lan-board-back').onclick = () => UI.goto('lan');
   $('#lan-start').onclick = () => LAN.startRace();
   LAN.refreshHub();
