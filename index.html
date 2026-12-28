@@ -4522,8 +4522,7 @@ LAN_MAPS.forEach(m => { LAN_MAP_BY_ID[m.id] = m; });
 // 服务器只做消息转发不做物理权威，各端自己跑物理；位置/圈数按物理上限软校正，
 // 不可能的完赛成绩不进排行榜，不踢人也不断线。
 const LAN_GUARD = {
-  maxTop: Math.max.apply(null, CARS.map(c => c.top)),  // 全场最快车速 km/h
-  speedSlack: 1.2,    // 氮气 1.16 + 弹射/下坡余量
+  maxSpeedMS: 455,    // 速度限速上限（米/秒）
   jumpSlack: 10,      // 单包额外允许的位移（米），吃掉网络抖动
   extrapMax: 0.4,     // 对手车包间隔外推的最长时间（秒），防丢包时车飞走
   teleport: 60,       // 超过它按“复位/瞬移”处理
@@ -4659,7 +4658,7 @@ const LAN = {
   board(mapId) { return (SAVE.lan.board && SAVE.lan.board[mapId]) || []; },
 
   /* ---------- 成绩与位置校验 ---------- */
-  maxMS() { return LAN_GUARD.maxTop / 3.6 * LAN_GUARD.speedSlack; },
+  maxMS() { return LAN_GUARD.maxSpeedMS; },
   trackLen(mapId) {
     if (this.lenCache[mapId] != null) return this.lenCache[mapId];
     const lv = LAN_MAP_BY_ID[mapId];
