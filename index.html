@@ -2033,6 +2033,12 @@ const Game = {
   /* ---------- 赛前烧胎 ---------- */
   updateBurnout(dt) {
     const p = this.player;
+    // 多人联机：服务器 go 一到立即结束烧胎、统一进倒计时（倒计时固定 5 秒，不被烧胎占用）
+    const goNow = this.lanMode && typeof LAN !== 'undefined' && LAN.goReceived;
+    if (goNow) {
+      this.finishBurnout();
+      return;
+    }
     this.burnT -= dt;
     const gas = Input.throttle > 0;
     p.burn = gas ? Math.min(1, p.burn + 0.44 * dt) : Math.max(0, p.burn - 0.06 * dt);
@@ -2059,19 +2065,26 @@ const Game = {
     this.updateHud();
 
     if (this.burnT <= 0) {
-      // 多人联机：等服务器 go 信号才统一进倒计时，避免各端起跑不齐
+      // 多人联机且还没到 go：烧胎到点后停在等待
       if (this.lanMode && typeof LAN !== 'undefined' && !LAN.goReceived) {
         this.els.burnState.textContent = '等待所有玩家就绪…';
         return;
       }
-      p.launch = b > 0.92 ? 'overheat' : b >= 0.55 ? 'perfect' : 'normal';
-      p.mesh.rotation.z = 0;
-      p.mesh.rotation.x = 0;
-      this.state = 'countdown';
-      this.cdShown = -1;
-      this.els.burn.classList.remove('on');
-      toast(p.launch === 'perfect' ? '轮胎抓地良好，等绿灯' : p.launch === 'overheat' ? '烧胎过度，起步会打滑' : '正常起步');
+      this.finishBurnout();
     }
+  },
+
+  // 烧胎结算：确定起步品质，进入倒计时（多人时由服务器 go 触发，倒计时固定 5 秒）
+  finishBurnout() {
+    const p = this.player;
+    const b = p.burn;
+    p.launch = b > 0.92 ? 'overheat' : b >= 0.55 ? 'perfect' : 'normal';
+    p.mesh.rotation.z = 0;
+    p.mesh.rotation.x = 0;
+    this.state = 'countdown';
+    this.cdShown = -1;
+    this.els.burn.classList.remove('on');
+    toast(p.launch === 'perfect' ? '轮胎抓地良好，等绿灯' : p.launch === 'overheat' ? '烧胎过度，起步会打滑' : '正常起步');
   },
 
   applyLaunch() {
@@ -2121,6 +2134,8 @@ const Game = {
       }
       if (this.countdown <= -0.4) {
         this.state = 'running';
+        // 起跑后解除时钟偏移冻结，恢复 snap 校准（用于 elapsed 校正）
+        if (this.lanMode && typeof LAN !== 'undefined') LAN._offsetFrozen = false;
         this.els.cd.className = '';
         this.els.cd.textContent = '';
         this.applyLaunch();
@@ -4593,6 +4608,7 @@ const LAN = {
   goReceived: false,   // 已收到服务器 go，结束烧胎等待统一起跑
   goAt: 0,             // 服务器 go 时刻（Date.now 基准），倒计时对齐起点
   goDeadline: 0,       // 服务器时间基准的起跑时刻 = goAt + 5000
+  _offsetFrozen: false,// 倒计时期冻结时钟偏移，防止数字乱跳
   _serverOffset: null, // 服务器时钟偏移：Date.now - performance.now（指数平滑）
   elapsed: 0,          // 服务器下发的比赛已耗时（秒）
   _last: null,         // 上次上报的状态，用于死区去重
@@ -4604,6 +4620,7 @@ const LAN = {
   },
   // 收到带服务器 ts 的消息时校正时钟偏移（指数平滑，抗单次抖动）
   calibrateClock(ts) {
+    if (this._offsetFrozen) return;   // 倒计时期冻结偏移，避免数字乱跳
     if (!isFinite(Number(ts))) return;
     const sample = Number(ts) - performance.now();
     this._serverOffset = this._serverOffset == null ? sample : this._serverOffset * 0.8 + sample * 0.2;
@@ -4796,6 +4813,7 @@ const LAN = {
     this.goReceived = false;
     this.goAt = 0;
     this.goDeadline = 0;
+    this._offsetFrozen = false;
     this._serverOffset = null;
     this.elapsed = 0;
     this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
@@ -4871,8 +4889,9 @@ const LAN = {
         break;
       case 'go':
         if (LAN_MAP_BY_ID[m.map]) {
-          // 全员就绪：记录服务器起跑基准，统一进倒计时；倒计时对齐到 goDeadline
+          // 全员就绪：校准时钟并冻结，倒计时用固定偏移稳定递减；到 goAt+5000 统一进 running
           this.calibrateClock(m.ts);
+          this._offsetFrozen = true;
           this.goAt = m.ts;
           this.goDeadline = m.ts + 5000;
           this.goReceived = true;
