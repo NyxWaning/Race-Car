@@ -5066,10 +5066,8 @@ const LAN = {
     this._sendRaw({ t: 'ready', id: this.myId });
   },
   quitRace() {
-    if (this.ws && this.ws.readyState === 1) this._sendRaw({ t: 'leave', id: this.myId });
-    this.reset();
-    this.role = '';
-    this.active = false;
+    // 退出比赛、回到房间界面：不离开房间、不断开连接（留在房间等下次开赛）
+    if (typeof Game !== 'undefined') Game.teardown();
     this.msg('');
     $('#pause').classList.add('hidden');
     $('#result').classList.add('hidden');
