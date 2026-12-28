@@ -1985,7 +1985,9 @@ const Game = {
     DriftFX.dispose();
     NitroFX.dispose();
     GhostFX.dispose();
-    if (typeof LAN !== 'undefined') LAN.clearGhosts();
+    // 退赛/重开/新一局：复位暂停与联机局内状态，否则第二局会卡在 paused 或旧 goDeadline
+    this.paused = false;
+    if (typeof LAN !== 'undefined') { LAN.clearGhosts(); LAN.resetRaceState(); }
     if (this.world) {
       // 移除车辆网格
       if (this.player) this.world.scene.remove(this.player.mesh);
@@ -4612,6 +4614,18 @@ const LAN = {
   _serverOffset: null, // 服务器时钟偏移：Date.now - performance.now（指数平滑）
   elapsed: 0,          // 服务器下发的比赛已耗时（秒）
   _last: null,         // 上次上报的状态，用于死区去重
+
+  // 清掉一局比赛内的联机状态（退赛/重开/新一局时用），保留连接、房间与身份
+  resetRaceState() {
+    this.goReceived = false;
+    this.goAt = 0;
+    this.goDeadline = 0;
+    this._offsetFrozen = false;
+    this.elapsed = 0;
+    this.pausedByHost = false;
+    this.memberPaused = null;
+    this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
+  },
 
   // 服务器时间（Date.now 基准）换算：本地单调时钟 + 偏移，供倒计时/计时对齐
   serverNow() {
