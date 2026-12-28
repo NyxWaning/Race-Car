@@ -4950,6 +4950,10 @@ const LAN = {
         }
         this.refreshRoom();
         break;
+      case 'quit':
+        // 房主退出比赛回房间，成员跟随一起退回房间
+        if (m.id !== this.myId) this._exitToRoom();
+        break;
       case 'room_gone':
         this.reset();
         this.role = '';
@@ -5079,6 +5083,13 @@ const LAN = {
     this._sendRaw({ t: 'ready', id: this.myId });
   },
   quitRace() {
+    // 房主退出比赛时，通知全房一起退回房间
+    if (this.role === 'host' && this.ws && this.ws.readyState === 1) {
+      this._sendRaw({ t: 'quit', id: this.myId });
+    }
+    this._exitToRoom();
+  },
+  _exitToRoom() {
     // 退出比赛、回到房间界面：不离开房间、不断开连接（留在房间等下次开赛）
     if (typeof Game !== 'undefined') Game.teardown();
     this.msg('');
