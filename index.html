@@ -2864,10 +2864,6 @@ class World {
     this._buildScenery(rand);
     this._buildBuildings(rand);
     this._buildMountains(rand);
-
-    // 天空背景 HDR（scene.background，不过 PMREM）：就绪立即应用，未就绪后台加载完成后补应用
-    this.themeId = level.theme;
-    if (typeof SkyHDR !== 'undefined') SkyHDR.ensure(this);
   }
 
   _buildScenery(rand) {
@@ -3036,7 +3032,7 @@ class World {
   }
 
   dispose() {
-    this.dead = true;   // SkyHDR 的异步加载回调据此跳过已释放的世界
+    this.dead = true;
     const keep = new Set([TEX.road, TEX.glow, TEX.shadow, TEX.building]);
     this.scene.traverse(o => {
       if (o.geometry) o.geometry.dispose();
@@ -3203,151 +3199,6 @@ function hdriHotSwap() {
   }
 }
 
-/* ---------------- 天空背景 HDR（scene.background，不过 PMREM） ----------------
-   三种时间段：白天 / 黄昏 / 夜晚。主题映射：coast/desert→白天，sunset/dawn→黄昏，night/city→夜晚。
-   背景按用户要求直接赋 scene.background（不过 PMREM）；backgroundBlurriness 已设 0.3，
-   但这一版 three（r144）对 equirect 背景是直采样，模糊参数不生效——真机嫌太清晰时
-   改走 PMREM 路径（fromEquirectangular 后赋 background）即可开启模糊。
-   雾色从 HDR 地平线自动采样（转 sRGB），避免远景地面与天空交界断层。
-   file:// 或失败回退 makeSky 程序化天空 + 原主题雾色。 */
-
-const SKY_DIR = 'sky/';
-const SKY_HDR_FILES = {
-  day:   'day.hdr',     // kloofendal_48d_partly_cloudy（Poly Haven）
-  dusk:  'dusk.hdr',    // qwantani_dusk_2
-  night: 'night.hdr',   // qwantani_night
-};
-const THEME_SKY = { coast: 'day', desert: 'day', sunset: 'dusk', dawn: 'dusk', night: 'night', city: 'night' };
-// 背景整体曝光（真机反馈背景太亮）：加载后乘在 RGB 上，雾色采样在压暗后取，衔接保持一致
-const SKY_DIM = 0.6;
-// HDR 背景生效时的雾密度系数（真机反馈雾太浓），1 为原浓度
-const SKY_FOG_DIM = 0.6;
-
-/** 按地图名+副标题的关键词决定时间段；无时间段词时按主题回退 */
-function skyKeyForMap(name, sub, themeId) {
-  const s = (name || '') + (sub || '');
-  if (/夜|霓虹|午夜|月|星|暗/.test(s)) return 'night';
-  if (/黄昏|日落|落日|夕|暮|黎明/.test(s)) return 'dusk';
-  if (/曙|晴|白昼/.test(s)) return 'day';
-  return THEME_SKY[themeId] || 'day';
-}
-
-const SkyHDR = {
-  cache: {},
-  waiters: [],
-
-  get(key) {
-    const c = this.cache[key];
-    return c && c.state === 'ready' ? c : null;
-  },
-
-  /** 按地图名关键词选时间段；就绪立即应用，未就绪后台加载完成后补应用（world 已释放则跳过） */
-  ensure(world) {
-    const key = skyKeyForMap(world.level.name, world.level.sub, world.themeId);
-    if (!key) return;
-    const c = this.cache[key] || (this.cache[key] = { state: 'loading', tex: null, horizon: null });
-    if (c.state === 'ready') { this.apply(world, c); return; }
-    if (c.state === 'failed') return;
-    this.waiters.push({ key, world });
-    if (c.started) return;
-    c.started = true;
-    // 保持默认 HalfFloatType：Float 纹理在手机 WebView 的 GLES 上常缺浮点线性过滤扩展，
-    // 纹理不完整时背景直接不渲染（真机反馈），官方 RGBE 背景示例也是 HalfFloat
-    const loader = new THREE.RGBELoader();
-    loader.load(SKY_DIR + SKY_HDR_FILES[key], (tex) => {
-      try {
-        tex.mapping = THREE.EquirectangularReflectionMapping;
-        // 整体压暗（真机反馈背景太亮）：HalfFloat 输出是位模式，解码→乘→编码回写；只动 RGB
-        const d = tex.image.data;
-        for (let i = 0; i < d.length; i += 4) {
-          d[i] = floatToHalf(halfToFloat(d[i]) * SKY_DIM);
-          d[i + 1] = floatToHalf(halfToFloat(d[i + 1]) * SKY_DIM);
-          d[i + 2] = floatToHalf(halfToFloat(d[i + 2]) * SKY_DIM);
-        }
-        c.tex = tex;
-        c.horizon = skyHorizonColor(tex);
-        c.state = 'ready';
-      } catch (e) {
-        c.state = 'failed';
-      }
-      this.waiters = this.waiters.filter(w => {
-        if (w.key !== key || w.world.dead) return false;
-        this.apply(w.world, w.key);
-        return false;
-      });
-      }, undefined, () => {
-        c.state = 'failed';
-        this.waiters = this.waiters.filter(w => w.key !== key);
-        // 失败不再是静默回退：给个可见提示，方便区分「网络/权限问题」和「正常回退」
-        if (typeof toast === 'function') toast('天空背景加载失败，使用默认天空');
-      });
-  },
-
-  apply(world, key) {
-    const c = this.get(key);
-    if (!c || !world.sky) return;
-    world.sky.visible = false;               // 程序化天空球给 HDR 背景让位
-    world.scene.background = c.tex;
-    world.scene.backgroundBlurriness = 0.3;  // 这一版对 equirect 背景不生效，见上方注释
-    if (c.horizon) world.scene.fog.color.copy(c.horizon);
-    // 背景清晰后浓雾更显闷（真机反馈）：雾密度同步调薄，只调一次防连乘
-    if (world._fogBase == null) world._fogBase = world.scene.fog.density;
-    world.scene.fog.density = world._fogBase * SKY_FOG_DIM;
-  },
-};
-
-/** 从等距柱状 HDR 采样地平线附近的天空平均色（线性→sRGB），给雾用。
-    采样窗口取地平线上方的纯天空行（避开夜景地平线的灯光亮带），
-    单像素与平均值都做亮度封锁，防止个别高亮像素把雾拉成白色 */
-function skyHorizonColor(tex) {
-  const img = tex.image;
-  if (!img || !img.data) return null;
-  const { data, width, height } = img;
-  const isHalf = data instanceof Uint16Array;   // RGBELoader 默认输出半浮点位模式
-  let r = 0, g = 0, b = 0, n = 0;
-  const yMid = Math.floor(height * 0.5);
-  for (let y = yMid - 10; y <= yMid - 4; y++) {
-    if (y < 0) continue;
-    for (let x = 0; x < width; x += 2) {
-      const i = (y * width + x) * 4;
-      const vr = isHalf ? halfToFloat(data[i]) : data[i];
-      const vg = isHalf ? halfToFloat(data[i + 1]) : data[i + 1];
-      const vb = isHalf ? halfToFloat(data[i + 2]) : data[i + 2];
-      r += Math.min(vr, 1.2); g += Math.min(vg, 1.2); b += Math.min(vb, 1.2);
-      n++;
-    }
-  }
-  if (!n) return null;
-  const c = new THREE.Color(r / n, g / n, b / n).convertLinearToSRGB();
-  c.r = Math.min(c.r, 0.9); c.g = Math.min(c.g, 0.9); c.b = Math.min(c.b, 0.9);
-  return c;
-}
-
-/* HalfFloat（Uint16Array 位模式）↔ 单精度：压暗与雾色采样前把半浮点解码成真数值 */
-function halfToFloat(h) {
-  const s = (h & 0x8000) >> 15;
-  const e = (h & 0x7c00) >> 10;
-  const m = h & 0x03ff;
-  if (e === 0) return (s ? -1 : 1) * m * 6.103515625e-5;          // 次正规
-  if (e === 0x1f) return m ? NaN : (s ? -1 : 1) * Infinity;
-  return (s ? -1 : 1) * Math.pow(2, e - 15) * (1 + m / 1024);
-}
-
-const _f32 = new Float32Array(1);
-const _i32 = new Int32Array(_f32.buffer);
-function floatToHalf(v) {
-  if (!(v >= 0)) return 0;                 // HDR 数据恒正，负值/NaN 归 0
-  if (v >= 65504) return 0x7c00;           // 上溢 → +Inf
-  if (v < 6.103515625e-8) return 0;        // 下溢
-  _f32[0] = v;
-  const x = _i32[0];
-  const s = (x >>> 16) & 0x8000;
-  let e = ((x >>> 23) & 0xff) - 127 + 15;
-  let m = x & 0x007fffff;
-  if (e <= 0) { m = (m | 0x800000) >> (1 - e); return s | (m >> 13); }
-  if (e >= 0x1f) return s | 0x7c00;
-  return s | (e << 10) | (m >> 13);
-}
 /* ============================================================
    极速狂飙 ASPHALT RUSH — gltf 模块
    精简 GLB 加载器：解析固定素材（10 个命名材质 / 11 个节点组 / 无贴图）
