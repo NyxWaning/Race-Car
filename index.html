@@ -2105,7 +2105,12 @@ const Game = {
     }
 
     if (this.state === 'countdown') {
-      this.countdown -= dt;
+      // 多人联机：倒计时对齐服务器起跑时刻，消除各端慢几帧
+      if (this.lanMode && typeof LAN !== 'undefined' && LAN.goReceived) {
+        this.countdown = (LAN.goDeadline - LAN.serverNow()) / 1000;
+      } else {
+        this.countdown -= dt;
+      }
       const n = Math.ceil(this.countdown - 0.6);
       if (n !== this.cdShown) {
         this.cdShown = n;
@@ -2127,7 +2132,12 @@ const Game = {
       return;
     }
 
-    this.time += dt;
+    // 多人联机：比赛计时由服务器计算（snap 携带 elapsed），本地不再累加
+    if (this.lanMode && typeof LAN !== 'undefined' && LAN.goReceived) {
+      this.time = LAN.elapsed;
+    } else {
+      this.time += dt;
+    }
 
     // 玩家
     const info = updatePlayer(p, dt, Input);
@@ -4581,7 +4591,23 @@ const LAN = {
   pausedByHost: false, // 被房主暂停（成员端，不能私自继续）
   memberPaused: null,  // 房主端：哪个成员暂停中 {id,name}
   goReceived: false,   // 已收到服务器 go，结束烧胎等待统一起跑
+  goAt: 0,             // 服务器 go 时刻（Date.now 基准），倒计时对齐起点
+  goDeadline: 0,       // 服务器时间基准的起跑时刻 = goAt + 5000
+  _serverOffset: null, // 服务器时钟偏移：Date.now - performance.now（指数平滑）
+  elapsed: 0,          // 服务器下发的比赛已耗时（秒）
   _last: null,         // 上次上报的状态，用于死区去重
+
+  // 服务器时间（Date.now 基准）换算：本地单调时钟 + 偏移，供倒计时/计时对齐
+  serverNow() {
+    if (this._serverOffset == null) return Date.now();
+    return performance.now() + this._serverOffset;
+  },
+  // 收到带服务器 ts 的消息时校正时钟偏移（指数平滑，抗单次抖动）
+  calibrateClock(ts) {
+    if (!isFinite(Number(ts))) return;
+    const sample = Number(ts) - performance.now();
+    this._serverOffset = this._serverOffset == null ? sample : this._serverOffset * 0.8 + sample * 0.2;
+  },
 
   /* ---------- 昵称与排行（存档） ---------- */
   nick() { return (SAVE.lan && SAVE.lan.nick) || ''; },
@@ -4768,6 +4794,10 @@ const LAN = {
     this.pausedByHost = false;
     this.memberPaused = null;
     this.goReceived = false;
+    this.goAt = 0;
+    this.goDeadline = 0;
+    this._serverOffset = null;
+    this.elapsed = 0;
     this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
   },
 
@@ -4826,6 +4856,7 @@ const LAN = {
       case 'start':
         if (m.id === this.myId) return;
         if (LAN_MAP_BY_ID[m.map]) {
+          this.calibrateClock(m.ts);
           Game.start(m.map, { lan: true });
           this._sendRaw({ t: 'ready', id: this.myId });
         }
@@ -4833,16 +4864,34 @@ const LAN = {
       case 'restart':
         if (m.id === this.myId) return;
         if (LAN_MAP_BY_ID[m.map]) {
+          this.calibrateClock(m.ts);
           Game.start(m.map, { lan: true });
           this._sendRaw({ t: 'ready', id: this.myId });
         }
         break;
       case 'go':
         if (LAN_MAP_BY_ID[m.map]) {
-          // 全员就绪：结束烧胎等待，统一进 5 秒倒计时
+          // 全员就绪：记录服务器起跑基准，统一进倒计时；倒计时对齐到 goDeadline
+          this.calibrateClock(m.ts);
+          this.goAt = m.ts;
+          this.goDeadline = m.ts + 5000;
           this.goReceived = true;
         }
         break;
+      case 'snap': {
+        if (!this.goReceived) break;
+        // 服务器 0.1s 统一下发的车辆位置快照 + 服务器计时
+        this.calibrateClock(m.ts);
+        if (isFinite(Number(m.elapsed))) this.elapsed = Number(m.elapsed);
+        if (Array.isArray(m.players)) {
+          for (const p of m.players) {
+            if (p && p.id !== this.myId) {
+              this.applyState({ id: p.id, x: p.x, y: p.y, z: p.z, h: p.h, v: p.v, lap: p.lap, pr: p.pr });
+            }
+          }
+        }
+        break;
+      }
       case 'pause': {
         if (m.id === this.myId) return;
         if (m.host) {
