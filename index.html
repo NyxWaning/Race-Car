@@ -126,6 +126,31 @@
     cursor:pointer;transition:.15s;letter-spacing:.05em}
   .backbtn:hover{color:#fff;border-color:var(--accent);background:rgba(255,106,26,.14)}
 
+  /* ---------- 历史成就 ---------- */
+  .ach-sum{font-size:15px;color:var(--gold);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:.06em}
+  .ach-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;width:100%;align-content:start;
+    overflow-y:auto;padding-right:6px}
+  .ach-card{position:relative;display:flex;gap:14px;padding:16px 18px;border:1px solid var(--line);
+    border-radius:6px;background:rgba(11,14,21,.8);transition:.15s;min-height:96px}
+  .ach-card .aic{width:44px;height:44px;border-radius:6px;flex:0 0 auto;
+    background:rgba(255,106,26,.1);display:flex;align-items:center;justify-content:center;
+    font-size:24px;filter:saturate(0);opacity:.45}
+  .ach-card .mid{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+  .ach-card .mid h4{font-size:16px;font-weight:700}
+  .ach-card .mid .ds{font-size:11px;color:var(--dim);margin-top:5px;line-height:1.6}
+  .ach-card .mid .tm{font-size:10px;color:var(--gold);margin-top:7px;letter-spacing:.06em;
+    font-variant-numeric:tabular-nums;font-weight:600}
+  .ach-card .st{position:absolute;right:12px;top:12px;font-size:10px;letter-spacing:.14em;
+    padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);font-weight:700}
+  .ach-card.on{border-color:rgba(255,106,26,.6);background:linear-gradient(135deg,rgba(255,106,26,.1),rgba(11,14,21,.6))}
+  .ach-card.on .aic{filter:none;opacity:1;background:rgba(255,106,26,.16)}
+  .ach-card.on .st{color:#0b1118;background:var(--accent);border-color:transparent}
+  .ach-card .aic.hid{background:rgba(255,255,255,.05);font-size:28px;font-weight:800;color:var(--dim)}
+  .ach-card h4.hid,.ach-card .ds.hid{color:var(--dim);letter-spacing:.18em}
+  .ach-card .hbadge{font-style:normal;font-size:9px;font-weight:700;padding:1px 6px;border-radius:999px;
+    border:1px solid rgba(255,106,26,.55);color:var(--accent);margin-left:6px;vertical-align:2px;letter-spacing:.08em}
+  .ach-card.hard{border-style:dashed;border-color:rgba(255,106,26,.35)}
+
   /* ---------- 关卡选择 ---------- */
   .level-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;width:100%;align-content:start;
     overflow-y:auto;padding-right:6px}
@@ -435,6 +460,7 @@ html.mode-mobile .pane-body{padding:0 calc(12px + env(safe-area-inset-right)) ca
 
 /* ---------- 赛事 ---------- */
 html.mode-mobile .level-grid{grid-template-columns:repeat(2,1fr);gap:9px;padding-right:2px}
+html.mode-mobile .ach-grid{grid-template-columns:1fr;gap:8px}
 html.mode-mobile .level-card{min-height:116px;border-radius:6px}
 html.mode-mobile .level-card .info{padding:10px 11px}
 html.mode-mobile .level-card h4{font-size:14px}
@@ -714,8 +740,9 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
       <button class="mbtn" data-go="lan"><span class="idx">03</span>多人联机</button>
       <button class="mbtn" data-go="garage"><span class="idx">04</span>车库 · 买车</button>
       <button class="mbtn" data-go="tuning"><span class="idx">05</span>改装工坊</button>
-      <button class="mbtn" data-go="settings"><span class="idx">06</span>设置</button>
-      <button class="mbtn" data-go="root"><span class="idx">07</span>切换模式 · 手机 / 电脑</button>
+      <button class="mbtn" data-go="achieve"><span class="idx">06</span>历史成就</button>
+      <button class="mbtn" data-go="settings"><span class="idx">07</span>设置</button>
+      <button class="mbtn" data-go="root"><span class="idx">08</span>切换模式 · 手机 / 电脑</button>
     </div>
     <div id="home-carcard">
       <div class="row1">
@@ -839,6 +866,18 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
           <button class="btn" id="reset-save">清空存档</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 历史成就 -->
+  <div id="screen-achieve" class="screen hidden">
+    <button class="backbtn" data-go="home">返回</button>
+    <div class="panel-head">
+      <div><h2>历史成就</h2><div class="desc">收集赛车生涯的每一份荣光</div></div>
+      <div class="ach-sum" id="ach-sum">-/-</div>
+    </div>
+    <div class="pane-body">
+      <div class="ach-grid" id="ach-grid"></div>
     </div>
   </div>
 
@@ -1547,9 +1586,11 @@ function blankSave() {
     coins: 6000, cars: ['skipjack'], current: 'skipjack', upgrades: {},
     records: {}, unlocked: ['l1'],
     settings: { invert: 0, quality: 2, audio: 1, sens: 1 },
-    stats: { races: 0, wins: 0, dist: 0, topSpeed: 0 },
+    stats: { races: 0, wins: 0, dist: 0, topSpeed: 0, noHit: 0, cityNoHit: 0 },
     lan: { nick: '', board: {} },
     fun: { day: '', best: {} },
+    achievements: {},
+    lanStat: { seq: '', leadStreak: 0 },
   };
 }
 function loadSave() {
@@ -1575,6 +1616,10 @@ function loadSave() {
     out.fun = Object.assign({ day: '', best: {} }, s.fun || {});
     if (!out.fun.best || typeof out.fun.best !== 'object') out.fun.best = {};
     out.unlocked = Array.isArray(out.unlocked) && out.unlocked.length ? out.unlocked : ['l1'];
+    out.achievements = (out.achievements && typeof out.achievements === 'object') ? out.achievements : {};
+    out.lanStat = Object.assign({ seq: '', leadStreak: 0 }, s.lanStat || {});
+    if (typeof out.lanStat.seq !== 'string') out.lanStat.seq = '';
+    if (!(out.lanStat.leadStreak > 0)) out.lanStat.leadStreak = 0;
     return out;
   } catch (e) { return blankSave(); }
 }
@@ -1590,6 +1635,118 @@ function upOf(carId) {
   if (!SAVE.upgrades[carId]) SAVE.upgrades[carId] = { engine: 0, turbo: 0, tires: 0, susp: 0, nos: 0, gear: 0 };
   return SAVE.upgrades[carId];
 }
+
+/* ---------------- 成就系统 ---------------- */
+// 累计改装次数（全车所有改装等级之和）
+function totalTune() {
+  let n = 0;
+  for (const id in SAVE.upgrades) {
+    const u = SAVE.upgrades[id];
+    for (const k in u) n += u[k] || 0;
+  }
+  return n;
+}
+// 参与过的多人联机赛场次：联机榜里每张图留下的成绩条目即为参与证据
+function lanRaces() {
+  let n = 0;
+  for (const id in SAVE.lan.board) n += (SAVE.lan.board[id] || []).length;
+  return n;
+}
+
+const ACHIEVEMENTS = [
+  // ---- 赛事 ----
+  { id: 'win1',  cat: '赛事', name: '首胜', desc: '生涯赛获得第一名', icon: '🏁', test: () => SAVE.stats.wins >= 1 },
+  { id: 'win10', cat: '赛事', name: '常胜将军', desc: '生涯赛获胜 10 次', icon: '🏆', test: () => SAVE.stats.wins >= 10 },
+  { id: 'race10', cat: '赛事', name: '老司机', desc: '完成 10 场生涯赛', icon: '🚗', test: () => SAVE.stats.races >= 10 },
+  { id: 'race50', cat: '赛事', name: '赛程满贯', desc: '完成 50 场生涯赛', icon: '🛣️', test: () => SAVE.stats.races >= 50 },
+  { id: 'clearAll', cat: '赛事', name: '全图制霸', desc: '通关全部赛事关卡', icon: '🌍', test: () => LEVELS.every(l => SAVE.records[l.id] != null) },
+  { id: 'recBreak', cat: '赛事', name: '破纪录', desc: '刷新任意关卡最佳纪录', icon: '⏱️', test: () => LEVELS.some(l => SAVE.records[l.id] != null) },
+  // ---- 收藏 ----
+  { id: 'car2', cat: '收藏', name: '车库起步', desc: '拥有 2 辆车', icon: '🚘', test: () => SAVE.cars.length >= 2 },
+  { id: 'carAll', cat: '收藏', name: '车库收藏家', desc: '拥有全部 6 辆车', icon: '🏎️', test: () => SAVE.cars.length >= CARS.length },
+  // ---- 改装 ----
+  { id: 'tune1', cat: '改装', name: '初露锋芒', desc: '完成任意 1 次改装', icon: '🔧', test: () => totalTune() >= 1 },
+  { id: 'tune10', cat: '改装', name: '改装达人', desc: '累计改装 10 次', icon: '⚙️', test: () => totalTune() >= 10 },
+  { id: 'tune30', cat: '改装', name: '巅峰技师', desc: '累计改装 30 次（全满）', icon: '🚀', test: () => totalTune() >= 30 },
+  // ---- 性能 ----
+  { id: 'spd250', cat: '性能', name: '破两百', desc: '生涯极速达到 250 km/h', icon: '💨', test: () => SAVE.stats.topSpeed >= 250 },
+  { id: 'spd300', cat: '性能', name: '贴地飞行', desc: '生涯极速达到 300 km/h', icon: '🌪️', test: () => SAVE.stats.topSpeed >= 300 },
+  { id: 'spd350', cat: '性能', name: '声浪怒吼', desc: '生涯极速达到 350 km/h', icon: '🔥', test: () => SAVE.stats.topSpeed >= 350 },
+  { id: 'dist100', cat: '性能', name: '远征起步', desc: '累计行驶 100 km', icon: '🗺️', test: () => SAVE.stats.dist >= 100 },
+  { id: 'dist500', cat: '性能', name: '环游车神', desc: '累计行驶 500 km', icon: '🌏', test: () => SAVE.stats.dist >= 500 },
+  // ---- 娱乐 ----
+  { id: 'funAny', cat: '娱乐', name: '休闲车手', desc: '完成任意一张娱乐图', icon: '🎮', test: () => Object.keys(SAVE.fun.best || {}).length > 0 },
+  // ---- 联机 ----
+  { id: 'lanAny', cat: '联机', name: '初次入列', desc: '完成一场多人联机赛', icon: '👥', test: () => lanRaces() > 0 },
+  // ---- 高难度 ----
+  { id: 'win50',    cat: '赛事', name: '百战百胜', desc: '生涯赛获胜 50 次', icon: '🏆', hard: true, test: () => SAVE.stats.wins >= 50 },
+  { id: 'race200',  cat: '赛事', name: '赛事机器', desc: '完成 200 场生涯赛', icon: '🛞', hard: true, test: () => SAVE.stats.races >= 200 },
+  { id: 'tuneAllMax', cat: '改装', name: '究极改装', desc: '任一辆车六项改装全部拉满', icon: '💎', hard: true, test: () => anyCarMaxed() },
+  { id: 'spd390',   cat: '性能', name: '撕裂地平线', desc: '生涯极速达到 390 km/h', icon: '🌀', hard: true, test: () => SAVE.stats.topSpeed >= 390 },
+  { id: 'dist1000', cat: '性能', name: '万里车神', desc: '累计行驶 1000 km', icon: '🌐', hard: true, test: () => SAVE.stats.dist >= 1000 },
+  { id: 'funAll',   cat: '娱乐', name: '娱乐全能', desc: '完成全部娱乐图', icon: '🎪', hard: true, test: () => funDoneAll() },
+  { id: 'noHit',    cat: '赛事', name: '零擦碰', desc: '不碰撞完成任意一场生涯赛', icon: '🧊', hard: true, test: () => SAVE.stats.noHit && SAVE.stats.noHit > 0 },
+  // ---- 隐藏 ----
+  { id: 'lanLead5', cat: '联机', name: '人车合一', desc: '多人联机连续 5 局全程领先', icon: '🚩', hidden: true, test: () => (SAVE.lanStat && SAVE.lanStat.leadStreak || 0) >= 5 },
+  { id: 'lanTragedy', cat: '联机', name: '车神落幕', desc: '多人联机连冠 5 局后连败 5 局', icon: '💀', hidden: true, test: () => !!(SAVE.lanStat && SAVE.lanStat.seq && SAVE.lanStat.seq.includes('WWWWWLLLLL')) },
+  { id: 'legend',  cat: '赛事', name: '夜幕破限', desc: '任意赛道最佳纪录突破传说时间线', icon: '🌌', hidden: true, test: () => legendBroken() },
+  { id: 'richAll', cat: '收藏', name: '全副武装', desc: '收齐全部赛车且存款达到 50000', icon: '💎', hidden: true, test: () => SAVE.cars.length >= CARS.length && SAVE.coins >= 50000 },
+  { id: 'cityGhost', cat: '赛事', name: '至暗时刻', desc: '在霓虹都市零碰撞完赛', icon: '🕶️', hidden: true, test: () => SAVE.stats.cityNoHit && SAVE.stats.cityNoHit > 0 },
+  { id: 'allDone',  cat: '隐藏', name: '完美主义', desc: '解锁全部历史成就', icon: '✨', hidden: true, test: () => ACHIEVEMENTS.every(a => a.id === 'allDone' || SAVE.achievements[a.id]) },
+];
+
+const _legendCache = {};
+// 传说时间线：单圈米数 × 圈数 ÷ 100 m/s（≈360 km/h 的极限均速），S 级满改才够得着
+function legendTime(lv) {
+  if (_legendCache[lv.id] != null) return _legendCache[lv.id];
+  if (typeof Track === 'undefined') return Infinity;
+  let len = 0;
+  try { len = new Track(lv).length; } catch (_) {}
+  _legendCache[lv.id] = len ? len * lv.laps / 100 : Infinity;
+  return _legendCache[lv.id];
+}
+function legendBroken() {
+  return LEVELS.some(l => SAVE.records[l.id] != null && SAVE.records[l.id] <= legendTime(l));
+}
+
+function anyCarMaxed() {
+  for (const id in SAVE.upgrades) {
+    const u = SAVE.upgrades[id];
+    let all = true;
+    for (const k in u) if ((u[k] || 0) < MAX_LEVEL) { all = false; break; }
+    if (all) return true;
+  }
+  return false;
+}
+function funDoneAll() {
+  if (!SAVE.fun.best) return false;
+  return FUN_MAPS.every(m => SAVE.fun.best[m.id] && SAVE.fun.best[m.id].run != null);
+}
+const ACH_BY_ID = {};
+ACHIEVEMENTS.forEach(a => { ACH_BY_ID[a.id] = a; });
+
+const Achieve = {
+  done(id) { return !!(SAVE.achievements && SAVE.achievements[id]); },
+  // 全量评估一遍所有未达成成就，新达成的记时间戳、弹 toast
+  check() {
+    if (!SAVE.achievements) SAVE.achievements = {};
+    let newly = [];
+    ACHIEVEMENTS.forEach(a => {
+      if (!SAVE.achievements[a.id] && a.test()) {
+        SAVE.achievements[a.id] = Date.now();
+        newly.push(a);
+      }
+    });
+    if (newly.length) {
+      persist(true);
+      const a = newly[0];
+      toast('🏅 成就达成：' + a.name);
+      AudioX.blip(880, 0.08, 0.14, 'triangle');
+      setTimeout(() => AudioX.blip(1174, 0.12, 0.14, 'triangle'), 130);
+    }
+  },
+};
+
 
 /* ---------------- 音频（原 01_core.js） ---------------- */
 const AudioX = {
@@ -1857,6 +2014,8 @@ const Game = {
   acc: 0,
   frame: 0,
   paused: false,
+  hits: 0,
+  leadClean: false,
   hudDirty: true,
   els: {},
 
@@ -1959,6 +2118,8 @@ const Game = {
     this.finishInfo = null;
     this.paused = false;
     this.frame = 0;
+    this.hits = 0;
+    this.leadClean = false;
 
     CameraRig.reset(player);
     MiniMap.build(world);
@@ -2193,6 +2354,9 @@ const Game = {
     }
     this.pos = ahead + 1;
 
+    // 全程领先追踪：起跑 10 秒后才开始判；10 秒后任意时刻掉出第一，本局即不算全程领先
+    if (this.lanMode && this.state === 'running' && this.time > 10 && this.pos > 1) this.leadClean = false;
+
     // 完赛：娱乐赛发车点在起跑线后一点点，第一次越线只是开始计圈，所以要多越一次线
     if (p.lap >= this.level.laps + (this.funMode ? 1 : 0)) this.finish();
 
@@ -2239,6 +2403,12 @@ const Game = {
 
     if (this.lanMode) {
       LAN.onFinish(t);
+      // 联机战绩序列：W=夺冠 / L=未夺冠，供「车神落幕」判定；全程领先局计数供「人车合一」
+      if (!SAVE.lanStat) SAVE.lanStat = { seq: '', leadStreak: 0 };
+      SAVE.lanStat.seq = (SAVE.lanStat.seq + (pos === 1 ? 'W' : 'L')).slice(-30);
+      if (this.leadClean && pos === 1) SAVE.lanStat.leadStreak = (SAVE.lanStat.leadStreak || 0) + 1;
+      else SAVE.lanStat.leadStreak = 0;
+      persist(true);
       this.finishInfo = { pos, time: t, reward: 0, isBest: false, next: null, lan: true,
         top: Math.round(this.player.topSpeedSeen) };
       AudioX.blip(pos === 1 ? 660 : 330, 0.5, 0.18, 'triangle');
@@ -2246,6 +2416,7 @@ const Game = {
       Input.reset();
       setTimeout(() => UI.showResult(this.finishInfo, lv), 800);
       this.showHud(false);
+      Achieve.check();
       return;
     }
 
@@ -2258,6 +2429,7 @@ const Game = {
       Input.reset();
       setTimeout(() => UI.showResult(this.finishInfo, lv), 800);
       this.showHud(false);
+      Achieve.check();
       return;
     }
 
@@ -2272,12 +2444,15 @@ const Game = {
     if (pos === 1) SAVE.stats.wins++;
     SAVE.stats.dist += this.world.track.length * lv.laps / 1000;
     SAVE.stats.topSpeed = Math.max(SAVE.stats.topSpeed, Math.round(this.player.topSpeedSeen));
+    if (this.hits === 0) SAVE.stats.noHit++;
+    if (lv.theme === 'city' && this.hits === 0) SAVE.stats.cityNoHit++;
 
     // 解锁下一关
     const idx = LEVELS.indexOf(lv);
     const next = LEVELS[idx + 1];
     if (next && !SAVE.unlocked.includes(next.id)) SAVE.unlocked.push(next.id);
     persist(true);
+    Achieve.check();
 
     this.finishInfo = { pos, time: t, reward, isBest, top: Math.round(this.player.topSpeedSeen), next };
     AudioX.blip(pos === 1 ? 660 : 330, 0.5, 0.18, 'triangle');
@@ -2326,6 +2501,7 @@ const Game = {
 };
 
 function onImpact(power) {
+  if (Game.mode === 'race' && Game.state !== 'finished' && Game.player) Game.hits++;
   AudioX.crash(clamp(power / 90, 0.04, 0.3));
   flashScreen(0.10, '#ffb060');
 }
@@ -5920,6 +6096,8 @@ const UI = {
       LAN.refreshRoom();
     } else if (name === 'lanboard') {
       LAN.renderBoard();
+    } else if (name === 'achieve') {
+      this.buildAchievements();
     }
   },
 
@@ -5947,6 +6125,42 @@ const UI = {
     worth += SAVE.coins;
     $('#hc-worth').textContent = fmtMoney(worth) + ' CR';
     this.refreshChrome();
+  },
+
+  /* ---------- 历史成就 ---------- */
+  buildAchievements() {
+    const grid = $('#ach-grid');
+    const done = ACHIEVEMENTS.filter(a => Achieve.done(a.id)).length;
+    $('#ach-sum').textContent = done + ' / ' + ACHIEVEMENTS.length;
+    grid.innerHTML = '';
+    ACHIEVEMENTS.forEach(a => {
+      const ts = SAVE.achievements && SAVE.achievements[a.id];
+      const isHidden = a.hidden && !ts;
+      const time = ts ? new Date(ts) : null;
+      const tm = time ? time.toLocaleDateString('zh-CN') : '';
+      const card = document.createElement('div');
+      card.className = 'ach-card' + (ts ? ' on' : '') + (a.hard && !ts ? ' hard' : '');
+      if (isHidden) {
+        // 未达成的隐藏成就：不露真容，只留问号占位
+        card.innerHTML = `
+          <div class="aic hid">?</div>
+          <div class="mid">
+            <h4 class="hid">？？？</h4>
+            <div class="ds hid">这是一个隐藏成就</div>
+          </div>
+          <div class="st">未达成</div>`;
+      } else {
+        card.innerHTML = `
+          <div class="aic">${a.icon}</div>
+          <div class="mid">
+            <h4>${a.name}${a.hard ? ' <i class="hbadge">高难</i>' : ''}</h4>
+            <div class="ds">${a.desc}</div>
+            ${ts ? `<div class="tm">${tm} 达成</div>` : ''}
+          </div>
+          <div class="st">${ts ? '已达成' : a.cat}</div>`;
+      }
+      grid.appendChild(card);
+    });
   },
 
   /* ---------- 赛事 ---------- */
@@ -6052,6 +6266,7 @@ const UI = {
     SAVE.current = id;
     upOf(id);
     persist(true);
+    Achieve.check();
     toast('购入 ' + car.name);
     AudioX.blip(520, 0.09, 0.14, 'square');
     setTimeout(() => AudioX.blip(780, 0.16, 0.14, 'square'), 110);
@@ -6111,6 +6326,7 @@ const UI = {
     SAVE.coins -= cost;
     u[upId] = lvl + 1;
     persist(true);
+    Achieve.check();
     AudioX.blip(700 + lvl * 90, 0.09, 0.12, 'square');
     this.buildTuning();
     this.refreshHome();
