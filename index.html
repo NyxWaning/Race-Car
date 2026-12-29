@@ -149,6 +149,7 @@
   .ach-card h4.hid,.ach-card .ds.hid{color:var(--dim);letter-spacing:.18em}
   .ach-card .hbadge{font-style:normal;font-size:9px;font-weight:700;padding:1px 6px;border-radius:999px;
     border:1px solid rgba(255,106,26,.55);color:var(--accent);margin-left:6px;vertical-align:2px;letter-spacing:.08em}
+  .ach-card .hbadge.hid{border-color:rgba(178,102,255,.6);color:#c39bff;background:rgba(178,102,255,.12)}
   .ach-card.hard{border-style:dashed;border-color:rgba(255,106,26,.35)}
 
   /* ---------- 关卡选择 ---------- */
@@ -6159,7 +6160,7 @@ const UI = {
         card.innerHTML = `
           <div class="aic">${a.icon}</div>
           <div class="mid">
-            <h4>${a.name}${a.hard ? ' <i class="hbadge">高难</i>' : ''}</h4>
+            <h4>${a.name}${a.hard ? ' <i class="hbadge">高难</i>' : ''}${a.hidden && ts ? ' <i class="hbadge hid">隐藏</i>' : ''}</h4>
             <div class="ds">${a.desc}</div>
             ${ts ? `<div class="tm">${tm} 达成</div>` : ''}
           </div>
