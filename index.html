@@ -742,8 +742,9 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
       <button class="mbtn" data-go="garage"><span class="idx">04</span>车库 · 买车</button>
       <button class="mbtn" data-go="tuning"><span class="idx">05</span>改装工坊</button>
       <button class="mbtn" data-go="achieve"><span class="idx">06</span>历史成就</button>
-      <button class="mbtn" data-go="settings"><span class="idx">07</span>设置</button>
-      <button class="mbtn" data-go="root"><span class="idx">08</span>切换模式 · 手机 / 电脑</button>
+      <button class="mbtn" data-go="archive"><span class="idx">07</span>存档</button>
+      <button class="mbtn" data-go="settings"><span class="idx">08</span>设置</button>
+      <button class="mbtn" data-go="root"><span class="idx">09</span>切换模式 · 手机 / 电脑</button>
     </div>
     <div id="home-carcard">
       <div class="row1">
@@ -879,6 +880,25 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
     </div>
     <div class="pane-body">
       <div class="ach-grid" id="ach-grid"></div>
+    </div>
+  </div>
+
+  <!-- 存档管理 -->
+  <div id="screen-archive" class="screen hidden">
+    <button class="backbtn" data-go="home">返回</button>
+    <div class="panel-head"><div><h2>存档</h2><div class="desc">导出备份到 archive.json，或从存档文件恢复进度</div></div></div>
+    <div class="pane-body">
+      <div class="set-wrap">
+        <div class="set-row">
+          <div><div class="nm">导出存档</div><div class="ds">把当前进度打包成 archive.json 下载保存</div></div>
+          <button class="btn acc" id="save-export">导出存档</button>
+        </div>
+        <div class="set-row">
+          <div><div class="nm">导入存档</div><div class="ds">从 archive.json 恢复进度，导入会覆盖当前存档</div></div>
+          <button class="btn" id="save-import">导入存档</button>
+          <input type="file" id="save-file" accept=".json,application/json" hidden>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -6017,6 +6037,9 @@ const UI = {
         location.reload();
       }
     };
+    $('#save-export').onclick = () => this.exportSave();
+    $('#save-import').onclick = () => $('#save-file').click();
+    $('#save-file').onchange = e => this.importSave(e.target);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && Game.mode === 'race' && Game.state === 'running' && !Game.paused) Game.togglePause();
     });
@@ -6040,6 +6063,60 @@ const UI = {
       $$('button', $(k)).forEach(b => b.classList.toggle('on', b.dataset.v === m[k]));
     }
     $('#set-sens').value = Math.round((SAVE.settings.sens || 1) * 100);
+  },
+
+  // 导出：把当前存档打包成 archive.json 下载
+  exportSave() {
+    persist(true);
+    const data = {
+      app: 'asphalt-rush',
+      ver: 1,
+      time: Date.now(),
+      save: SAVE,
+    };
+    const json = JSON.stringify(data, null, 2);
+    // APK 环境：交原生接口写系统下载目录（blob 下载在 WebView 里不触发）
+    if (typeof AndroidBridge !== 'undefined') {
+      AndroidBridge.saveFile('archive.json', btoa(unescape(encodeURIComponent(json))));
+      toast('已导出 archive.json');
+      return;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'archive.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    toast('已导出 archive.json');
+  },
+
+  // 导入：从文件选择器读存档，校验通过后覆盖本地存档
+  importSave(input) {
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      let obj;
+      try { obj = JSON.parse(reader.result); }
+      catch (e) { toast('格式错误，无法读取'); return; }
+      if (!obj || typeof obj !== 'object' || obj.app !== 'asphalt-rush'
+        || !obj.save || typeof obj.save !== 'object'
+        || typeof obj.save.coins !== 'number' || !Array.isArray(obj.save.cars)
+        || typeof obj.save.current !== 'string') {
+        toast('非存档文件，读取失败'); return;
+      }
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(obj.save));
+        toast('存档已导入');
+        setTimeout(() => location.reload(), 400);
+      } catch (e) { toast('导入失败，无法写入存档'); }
+    };
+    reader.onerror = () => toast('读取文件失败');
+    reader.readAsText(file);
   },
 
   hideAllScreens() {
