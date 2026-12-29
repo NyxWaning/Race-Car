@@ -1739,10 +1739,16 @@ const Achieve = {
     });
     if (newly.length) {
       persist(true);
-      const a = newly[0];
-      toast('🏅 成就达成：' + a.name);
-      AudioX.blip(880, 0.08, 0.14, 'triangle');
-      setTimeout(() => AudioX.blip(1174, 0.12, 0.14, 'triangle'), 130);
+      // 一次达成多个时逐个弹，避免只显示最新一条
+      const pop = (i) => {
+        if (i >= newly.length) return;
+        const a = newly[i];
+        toast('🏅 成就达成：' + a.name);
+        AudioX.blip(880, 0.08, 0.14, 'triangle');
+        setTimeout(() => AudioX.blip(1174, 0.12, 0.14, 'triangle'), 130);
+        setTimeout(() => pop(i + 1), 1700);
+      };
+      pop(0);
     }
   },
 };
