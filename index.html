@@ -2356,13 +2356,12 @@ const Game = {
     }
     if (this.funMode) this.trackLaps(p);
 
-    // 名次
-    let ahead = 0;
+    // 名次：多人赛用服务器权威排名（server 按 lap+pr 聚合下发），本地不再比较 ghost 进度
     if (this.lanMode) {
-      const myProg = p.lap + p.prevT;
-      for (const g of LAN.ghosts) if (g.prog > myProg + 1e-4) ahead++;
+      this.pos = LAN.rank || 1;
     } else {
       const playerProg = p.lap + p.prevT;
+      let ahead = 0;
       for (const r of this.rivals) {
         r.update(dt, playerProg, r.lap + (((r.t % 1) + 1) % 1));
       }
@@ -2371,8 +2370,8 @@ const Game = {
       for (const r of this.rivals) {
         if (r.lap + (((r.t % 1) + 1) % 1) > playerProg) ahead++;
       }
+      this.pos = ahead + 1;
     }
-    this.pos = ahead + 1;
 
     // 全程领先追踪：起跑 10 秒后才开始判；10 秒后任意时刻掉出第一，本局即不算全程领先
     if (this.lanMode && this.state === 'running' && this.time > 10 && this.pos > 1) this.leadClean = false;
@@ -4808,6 +4807,7 @@ const LAN = {
   _offsetFrozen: false,// 倒计时期冻结时钟偏移，防止数字乱跳
   _serverOffset: null, // 服务器时钟偏移：Date.now - performance.now（指数平滑）
   elapsed: 0,          // 服务器下发的比赛已耗时（秒）
+  rank: 1,             // 服务器下发的当前名次（snap.ranks 下标+1，权威排名）
   _last: null,         // 上次上报的状态，用于死区去重
 
   // 清掉一局比赛内的联机状态（退赛/重开/新一局时用），保留连接、房间与身份
@@ -4817,6 +4817,7 @@ const LAN = {
     this.goDeadline = 0;
     this._offsetFrozen = false;
     this.elapsed = 0;
+    this.rank = 1;
     this.pausedByHost = false;
     this.memberPaused = null;
     this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
@@ -5025,6 +5026,7 @@ const LAN = {
     this._offsetFrozen = false;
     this._serverOffset = null;
     this.elapsed = 0;
+    this.rank = 1;
     this._last = { x: 0, z: 0, v: -1, lap: -1, pr: -1 };
   },
 
@@ -5108,9 +5110,14 @@ const LAN = {
         break;
       case 'snap': {
         if (!this.goReceived) break;
-        // 服务器 0.1s 统一下发的车辆位置快照 + 服务器计时
+        // 服务器 0.1s 统一下发的车辆位置快照 + 服务器计时 + 权威排名
         this.calibrateClock(m.ts);
         if (isFinite(Number(m.elapsed))) this.elapsed = Number(m.elapsed);
+        // 名次直接用服务器算好的（lap+pr 降序），本地不再比较 ghost 进度
+        if (Array.isArray(m.ranks)) {
+          const idx = m.ranks.indexOf(this.myId);
+          if (idx >= 0) this.rank = idx + 1;
+        }
         if (Array.isArray(m.players)) {
           for (const p of m.players) {
             if (p && p.id !== this.myId) {
