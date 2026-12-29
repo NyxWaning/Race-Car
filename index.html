@@ -472,14 +472,14 @@ html.mode-mobile .level-card .lock{font-size:10px;letter-spacing:.1em}
 @media (min-width:720px){.level-grid{grid-template-columns:repeat(3,1fr)}}
 
 /* ---------- 车库 ---------- */
-html.mode-mobile #screen-garage .pane-body{flex-direction:column}
-html.mode-mobile .garage-list{width:auto;flex:1 1 auto;max-height:46%;gap:7px;padding-right:2px}
+html.mode-mobile #screen-garage .pane-body{flex-direction:row}
+html.mode-mobile .garage-list{width:44%;flex:0 0 auto;gap:7px;padding-right:2px}
 html.mode-mobile .car-item{padding:8px 10px;gap:10px;border-radius:6px}
 html.mode-mobile .swatch{width:26px;height:26px;border-radius:4px}
 html.mode-mobile .car-item .nm{font-size:13px}
 html.mode-mobile .car-item .sm{font-size:9px;margin-top:1px}
 html.mode-mobile .car-item .tag{font-size:9px;padding:2px 7px}
-html.mode-mobile .car-detail{flex:0 0 auto;padding-bottom:0}
+html.mode-mobile .car-detail{flex:1;min-width:0;padding-bottom:0}
 html.mode-mobile .car-detail .hero{display:none}
 html.mode-mobile .statlist{grid-template-columns:1fr 1fr;gap:7px 16px;margin-top:8px;max-width:none}
 html.mode-mobile .stat .lbl{font-size:9px;margin-bottom:3px}
@@ -488,8 +488,8 @@ html.mode-mobile .detail-actions{margin-top:10px;gap:8px}
 html.mode-mobile .btn{padding:10px 18px;font-size:13px;border-radius:6px}
 
 /* ---------- 改装 ---------- */
-html.mode-mobile .tune-wrap{flex-direction:column;gap:9px}
-html.mode-mobile .tune-list{width:auto;flex:1 1 auto;gap:8px;padding-right:2px}
+html.mode-mobile .tune-wrap{flex-direction:row;gap:10px}
+html.mode-mobile .tune-list{flex:1 1 auto;min-width:0;gap:8px;padding-right:2px}
 html.mode-mobile .tune-row{padding:9px 10px;gap:9px;flex-wrap:wrap;border-radius:6px}
 html.mode-mobile .tune-row .ico{width:28px;height:28px;font-size:13px}
 html.mode-mobile .tune-row .nm{font-size:13px}
@@ -498,9 +498,8 @@ html.mode-mobile .pips{gap:4px;margin-top:6px}
 html.mode-mobile .pip{width:18px;height:4px}
 html.mode-mobile .tune-row .price{font-size:11px;min-width:70px}
 html.mode-mobile .tune-row .btn{padding:8px 14px;font-size:12px;margin-left:auto}
-html.mode-mobile .tune-side{width:auto;flex-direction:row;gap:8px}
-html.mode-mobile .tune-side .box{padding:9px 11px;flex:1;border-radius:6px}
-html.mode-mobile .tune-side .box:nth-child(2){display:none}
+html.mode-mobile .tune-side{width:min(44%,300px);flex:0 0 auto;flex-direction:column;gap:8px}
+html.mode-mobile .tune-side .box{padding:9px 11px;border-radius:6px}
 html.mode-mobile .tune-side .box h4{font-size:10px;margin-bottom:7px}
 html.mode-mobile .delta{font-size:10px;margin-top:4px}
 
@@ -670,7 +669,7 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
   html.mode-mobile .panel-head h2{font-size:17px}
   html.mode-mobile .level-card{min-height:88px}
   html.mode-mobile .level-card .info{padding:8px 9px}
-  html.mode-mobile .garage-list{max-height:40%}
+  html.mode-mobile .garage-list{max-height:none}
 
   html.mode-mobile #minimap{width:72px;height:72px}
   html.mode-mobile .nos-wrap{top:calc(env(safe-area-inset-top) + 128px);width:72px}
@@ -1710,24 +1709,15 @@ const ACHIEVEMENTS = [
   // ---- 隐藏 ----
   { id: 'lanLead5', cat: '联机', name: '人车合一', desc: '多人联机连续 5 局全程领先', icon: '🚩', hidden: true, test: () => (SAVE.lanStat && SAVE.lanStat.leadStreak || 0) >= 5 },
   { id: 'lanTragedy', cat: '联机', name: '车神落幕', desc: '多人联机连冠 5 局后连败 5 局', icon: '💀', hidden: true, test: () => !!(SAVE.lanStat && SAVE.lanStat.seq && SAVE.lanStat.seq.includes('WWWWWLLLLL')) },
-  { id: 'legend',  cat: '赛事', name: '夜幕破限', desc: '任意赛道最佳纪录突破传说时间线', icon: '🌌', hidden: true, test: () => legendBroken() },
+  { id: 'legend',  cat: '赛事', name: '夜幕破限', desc: '霓虹都市最佳记录进入 38 秒内', icon: '🌌', hidden: true, test: () => legendBroken() },
   { id: 'richAll', cat: '收藏', name: '全副武装', desc: '收齐全部赛车且存款达到 50000', icon: '💎', hidden: true, test: () => SAVE.cars.length >= CARS.length && SAVE.coins >= 50000 },
   { id: 'cityGhost', cat: '赛事', name: '至暗时刻', desc: '在霓虹都市零碰撞完赛', icon: '🕶️', hidden: true, test: () => SAVE.stats.cityNoHit && SAVE.stats.cityNoHit > 0 },
   { id: 'allDone',  cat: '隐藏', name: '完美主义', desc: '解锁全部历史成就', icon: '✨', hidden: true, test: () => ACHIEVEMENTS.every(a => a.id === 'allDone' || SAVE.achievements[a.id]) },
 ];
 
-const _legendCache = {};
-// 传说时间线：单圈米数 × 圈数 ÷ 100 m/s（≈360 km/h 的极限均速），S 级满改才够得着
-function legendTime(lv) {
-  if (_legendCache[lv.id] != null) return _legendCache[lv.id];
-  if (typeof Track === 'undefined') return Infinity;
-  let len = 0;
-  try { len = new Track(lv).length; } catch (_) {}
-  _legendCache[lv.id] = len ? len * lv.laps / 100 : Infinity;
-  return _legendCache[lv.id];
-}
+// 夜幕破限：霓虹都市（l4，3 圈）总用时进入 38 秒内
 function legendBroken() {
-  return LEVELS.some(l => SAVE.records[l.id] != null && SAVE.records[l.id] <= legendTime(l));
+  return SAVE.records.l4 != null && SAVE.records.l4 < 38;
 }
 
 function anyCarMaxed() {
