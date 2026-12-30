@@ -403,11 +403,13 @@
   .loading.gone{opacity:0;pointer-events:none}
   .loading .lbl{font-size:12px;letter-spacing:.4em;color:var(--dim)}
 
-  /* 比赛加载画面：进入比赛前挡住冷加载（构建世界 + 编译着色器） */
+  /* 比赛加载遮罩：覆盖在游戏画面上的一层，游戏画面在下面照常渲染 */
   .race-load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-    background:#06070b;z-index:85;opacity:0;pointer-events:none;transition:opacity .4s}
+    background:rgba(6,7,11,.5);z-index:85;opacity:0;pointer-events:none;transition:opacity .4s}
   .race-load.on{opacity:1;pointer-events:auto}
-  .race-load .rl-box{width:min(430px,76vw);text-align:center}
+  .race-load .rl-box{width:min(430px,76vw);text-align:center;padding:26px 24px;
+    background:rgba(6,7,11,.72);backdrop-filter:blur(10px);border-radius:14px;
+    border:1px solid rgba(255,255,255,.08)}
   .race-load .rl-title{font-size:13px;letter-spacing:.5em;color:var(--gold);font-weight:700;margin-bottom:20px}
   .race-load .rl-stage{font-size:12px;letter-spacing:.28em;color:var(--dim);margin-bottom:14px;min-height:16px;
     animation:rlBreath 1.5s ease-in-out infinite}
@@ -850,9 +852,9 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
           </div>
         </div>
         <div class="set-row">
-          <div><div class="nm">画质</div><div class="ds">高画质更耗性能，卡顿请降低</div></div>
+          <div><div class="nm">画质</div><div class="ds">低档省性能，高档画面完整，卡顿就往下调</div></div>
           <div class="seg" id="seg-quality">
-            <button data-v="0">流畅</button><button data-v="1">均衡</button><button data-v="2">高</button>
+            <button data-v="0">低</button><button data-v="1">中</button><button data-v="2">高</button>
           </div>
         </div>
         <div class="set-row">
@@ -1911,12 +1913,12 @@ function applyQuality(q) {
   const dpr = window.devicePixelRatio || 1;
   const cap = q === 0 ? 0.85 : q === 1 ? 1.15 : 1.5;
   renderer.setPixelRatio(Math.min(dpr, cap));
-  renderer.shadowMap.enabled = q >= 1;
+  renderer.shadowMap.enabled = q >= 1;   // 低画质无阴影
   renderer.shadowMap.needsUpdate = true;
   if (typeof PostFX !== 'undefined' && PostFX.matBright) {
-    PostFX.enabled = q >= 1;                       // 低画质关后处理，保帧率
+    PostFX.enabled = q >= 1;                       // 低画质关后处理直出，保帧率
     PostFX.aaMode = q === 0 ? 0 : q === 1 ? 1 : 2; // 低=无抗锯齿 / 中=FXAA / 高=SMAA
-    PostFX.bloomStrength = q >= 2 ? 0.55 : 0.45;
+    PostFX.bloomStrength = q >= 2 ? 0.55 : q === 1 ? 0.38 : 0; // 中=低质量后处理，高=完整
     PostFX.threshold = 0.62;
     PostFX.resize();
   }
@@ -1925,8 +1927,9 @@ function applyQuality(q) {
   }
   if (typeof Game !== 'undefined' && Game.world && Game.world.sun) {
     const sun = Game.world.sun;
-    sun.shadow.mapSize.set(q >= 2 ? 2048 : 1024, q >= 2 ? 2048 : 1024);
-    sun.shadow.radius = q >= 2 ? 3.0 : 1.5;
+    // 中高画质光照一致：中画质阴影对齐高画质（低画质关阴影，不受影响）
+    sun.shadow.mapSize.set(q >= 1 ? 2048 : 1024, q >= 1 ? 2048 : 1024);
+    sun.shadow.radius = q >= 1 ? 3.0 : 1.5;
     sun.shadow.camera.updateProjectionMatrix();
   }
   onResize();
@@ -2069,6 +2072,7 @@ const Game = {
   leadClean: false,
   hudDirty: true,
   loading: false,
+  _camDirTmp: null,
   els: {},
 
   init() {
@@ -2173,6 +2177,18 @@ const Game = {
       GhostFX.init(world, this.rivals);
     }
 
+    // 车辆就位，相机复位到起点：加载期间游戏画面正常渲染起点视角，遮罩只是叠在画面上
+    CameraRig.reset(player);
+
+    // 加载遮罩全程覆盖：游戏画面在遮罩下正常渲染，遮罩结束后再进入烧胎与倒计时
+    await stage(82, '准备出发');
+
+    // 加载动画结束：撤掉遮罩
+    this.loading = false;
+    this.showRaceLoad(100, '出发');
+    this.hideRaceLoad();
+
+    // ---- 进入比赛：先烧胎，烧胎结束再倒计时 ----
     this.mode = 'race';
     this.state = 'burnout';
     this.burnT = 2.8;
@@ -2194,7 +2210,6 @@ const Game = {
     this.hits = 0;
     this.leadClean = false;
 
-    CameraRig.reset(player);
     MiniMap.build(world);
     UI.hideAllScreens();   // 内部会关 HUD，必须排在 showHud(true) 之前
     this.showHud(true);
@@ -2213,15 +2228,6 @@ const Game = {
     this.els.burnFill.style.width = '0%';
     this.els.burnState.textContent = MODE.isMobile() ? '按住油门烧胎' : '按住 W 烧胎';
     this.els.burnState.className = 'bt-state';
-
-    // 预渲染两帧：驱动把整场 shader（车漆/树/建筑/反射/后处理）全部编译完，起跑不再顿挫
-    await stage(82, '编译着色器');
-    renderScene(this.world.scene, CameraRig.camera);
-    renderScene(this.world.scene, CameraRig.camera);
-
-    this.loading = false;
-    this.showRaceLoad(100, '出发');
-    this.hideRaceLoad();
   },
 
   showRaceLoad(p, text) {
@@ -2473,8 +2479,8 @@ const Game = {
     sun.target.position.copy(p.pos);
     sun.position.copy(p.pos).add(new THREE.Vector3(w.theme.sunPos[0] * 90, 120, w.theme.sunPos[2] * 90));
     sun.target.updateMatrixWorld();
-    // 树林分块 LOD：视锥 + 距离剔除（TreeSystem）
-    if (w.trees) w.trees.updateLOD(p.pos, CameraRig.camera);
+    // 环境懒渲染：树/路灯/建筑统一视锥+距离剔除，看得到才渲染，看不到的不渲染
+    if (w.updateEnvLOD) w.updateEnvLOD(p.pos, CameraRig.camera.getWorldDirection(this._camDirTmp || (this._camDirTmp = new THREE.Vector3())), CameraRig.camera, 'race');
     if (w.updateLamps) w.updateLamps(p.pos.x, p.pos.z);
     // 平面反射板跟随（改动2）
     if (w.reflector) {
@@ -2594,8 +2600,17 @@ const Game = {
   loop(ts) {
     const dt = Math.min(0.05, this.last ? (ts - this.last) / 1000 : 0.016);
     this.last = ts;
-    // 比赛加载期间：不跑 update、不渲展厅，主线程整个让给场景构建与 shader 编译
-    if (this.loading) { requestAnimationFrame(t => this.loop(t)); return; }
+    // 加载期间游戏画面正常渲染，加载遮罩只是叠在画面上的一层
+    if (this.loading) {
+      if (this.world) {
+        const cam = CameraRig.camera;
+        if (this.world.sky) this.world.sky.position.copy(cam.position);
+        if (this.world.updateEnvLOD) this.world.updateEnvLOD(cam.position, cam.getWorldDirection(this._camDirTmp || (this._camDirTmp = new THREE.Vector3())), cam, 'race');
+        renderScene(this.world.scene, cam);
+      }
+      requestAnimationFrame(t => this.loop(t));
+      return;
+    }
     this.update(dt);
     if (this.mode === 'race' && this.world) {
       // 天空球跟着相机，超长图跑到边缘也不会穿出天空
@@ -3591,10 +3606,11 @@ function growBranch(rand, trunk, leafFn, start, dir, len, r, depth, maxDepth, th
     growBranch(rand, trunk, leafFn, pos, sub, len * (0.58 + rand() * 0.18), r * 0.55, depth + 1, maxDepth, theme, tips);
   }
 }
-/* 树冠：单个冠团 = 球心原点密布 6~9 个低模椭球，每棵树挂 4~10 个冠团（实例矩阵摆放） */
-function buildCanopyGeo(rand, theme) {
+/* 树冠：单个冠团 = 球心原点密布若干低模椭球，每棵树挂多个冠团（实例矩阵摆放）
+ * simple=true 时（低画质简易树木）：椭球 2~3 个、段数 2/1，远看是团绿就行 */
+function buildCanopyGeo(rand, theme, simple) {
   const parts = { pos: [], nrm: [], col: [] };
-  const n = 6 + (rand() * 4 | 0);
+  const n = simple ? 2 + (rand() * 2 | 0) : 6 + (rand() * 4 | 0);
   const base = theme.night ? [0.10, 0.20] : [0.24, 0.44];
   for (let i = 0; i < n; i++) {
     const rr = 0.30 + Math.pow(rand(), 0.6) * 0.55;
@@ -3602,7 +3618,7 @@ function buildCanopyGeo(rand, theme) {
     treeLeaf(parts,
       Math.sin(ph) * Math.cos(a) * rr, Math.sin(ph) * Math.sin(a) * rr * 0.8, Math.cos(ph) * rr,
       (0.32 + rand() * 0.34), (0.28 + rand() * 0.30), (0.32 + rand() * 0.34),
-      base[0] * (0.70 + rand() * 0.5), base[1] * (0.70 + rand() * 0.5), 3, 2);
+      base[0] * (0.70 + rand() * 0.5), base[1] * (0.70 + rand() * 0.5), simple ? 2 : 3, simple ? 1 : 2);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(parts.pos, 3));
@@ -3611,10 +3627,11 @@ function buildCanopyGeo(rand, theme) {
   g.computeBoundingSphere();
   return g;
 }
-/* 树干：板根 + 分枝（不带叶），实例化共用；传 tipsOut 数组则收集各级枝梢（树冠锚点） */
-function buildTrunkGeo(rand, theme, tipsOut) {
+/* 树干：板根 + 分枝（不带叶），实例化共用；传 tipsOut 数组则收集各级枝梢（树冠锚点）
+ * simple=true 时（低画质简易树木）：不分支只有主干，枝梢即树顶 */
+function buildTrunkGeo(rand, theme, tipsOut, simple) {
   const trunk = { pos: [], nrm: [], uv: [] };
-  const maxDepth = 3 + (rand() * 2 | 0);
+  const maxDepth = simple ? 0 : 3 + (rand() * 2 | 0);
   const H = 2.2 + rand() * 1.7;
   const r0 = 0.24 + rand() * 0.14;
   rootFlare(rand, trunk, r0);
@@ -3644,14 +3661,17 @@ class TreeSystem {
     this.seedOff = rand() * 100;
     this.trunkMat = new THREE.MeshStandardMaterial({ map: TEX.barkMap, normalMap: TEX.barkNormal, roughness: 0.95, metalness: 0 });
     this.canopyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    // 画质档位：低=简易+少量 / 中=中等 / 高=完整
+    this.q = typeof QUALITY !== 'undefined' ? QUALITY : 2;
+    this.simple = this.q === 0;
     this.trunkTmpl = [];
     this.trunkTips = [];
     for (let i = 0; i < 2; i++) {
       const tips = [];
-      this.trunkTmpl.push(buildTrunkGeo(rand, th, tips));
+      this.trunkTmpl.push(buildTrunkGeo(rand, th, tips, this.simple));
       this.trunkTips.push(tips);
     }
-    this.canopyTmpl = [buildCanopyGeo(rand, th), buildCanopyGeo(rand, th), buildCanopyGeo(rand, th), buildCanopyGeo(rand, th)];
+    this.canopyTmpl = [buildCanopyGeo(rand, th, this.simple), buildCanopyGeo(rand, th, this.simple), buildCanopyGeo(rand, th, this.simple), buildCanopyGeo(rand, th, this.simple)];
     this.chunks = [];
     this._sphere = new THREE.Sphere();
     this._frustum = new THREE.Frustum();
@@ -3670,20 +3690,21 @@ class TreeSystem {
           for (let cx = 0; cx < gc; cx++) {
             const ix = gx * gc + cx, iz = gz * gc + cz;
             if (ix >= this.gnx || iz >= this.gnz) continue;
-            // 格中心离赛道 >34m 直接跳过（树只种赛道旁 30m 带内）
+            // 格中心离赛道超出带外直接跳过（树只种赛道旁带内，带外随画质收窄：低20/中26/高30m）
+            const bandOut = this.q === 0 ? 20 : this.q === 1 ? 26 : 30;
             const ccx = this.minX + (ix + 0.5) * cell, ccz = this.minZ + (iz + 0.5) * cell;
-            if (track.nearestCoarse(ccx, ccz).dist > track.halfW + 34) continue;
-            // 每 20m 格 5~10 棵（减半），fbm 让相邻格密度相关（疏密成片）
+            if (track.nearestCoarse(ccx, ccz).dist > track.halfW + bandOut) continue;
+            // 每 20m 格数量分档：低 2~4 / 中 4~7 / 高 5~7，fbm 让相邻格密度相关（疏密成片）
             const d = fbm(ix * 0.55 + this.seedOff, iz * 0.55 + this.seedOff * 2.3, 3);
-            const n = 5 + Math.round(clamp(d, 0, 1) * 5);
+            const n = this.q === 0 ? 2 + Math.round(clamp(d, 0, 1) * 2) : this.q === 1 ? 4 + Math.round(clamp(d, 0, 1) * 3) : 5 + Math.round(clamp(d, 0, 1) * 2);
             let placed = 0, tries = 0;
             while (placed < n && tries < n * 12) {
               tries++;
               const x = this.minX + (ix + rand()) * cell;
               const z = this.minZ + (iz + rand()) * cell;
               const near = track.nearestCoarse(x, z);
-              // 只留赛道旁 8~30m 带内
-              if (near.dist < track.halfW + 8 || near.dist > track.halfW + 30) continue;
+              // 只留赛道旁 8~带外 带内
+              if (near.dist < track.halfW + 8 || near.dist > track.halfW + bandOut) continue;
               const y = groundHeight(near, x, z, world.level.seed);
               trees.push({ px: x, py: y, pz: z, yRot: rand() * TAU, scl: 0.62 + rand() * 0.9 });
               placed++;
@@ -3699,7 +3720,7 @@ class TreeSystem {
           // 剔主干顶枝梢（中心透空），枝梢自带展开的外包络形态
           const anchors = tipsAll.filter(tp => Math.hypot(tp.x, tp.z) > 0.4);
           if (anchors.length === 0) anchors.push(tipsAll[tipsAll.length - 1]);
-          const k = Math.min(anchors.length, 4 + (rand() * 7 | 0));
+          const k = Math.min(anchors.length, this.q === 0 ? 1 + (rand() * 2 | 0) : this.q === 1 ? 3 + (rand() * 3 | 0) : 4 + (rand() * 7 | 0));
           const used = new Set();
           for (let j = 0; j < k; j++) {
             let pick = (rand() * anchors.length) | 0, guard = 0;
@@ -3763,10 +3784,11 @@ class TreeSystem {
   dispose() { this.chunks = []; }
 }
 
-function makeLamp(theme) {
+function makeLamp(theme, q) {
   // 返回已按灯柱原位平移的几何体与共享材质，供 InstancedMesh 填充：几十个灯柱只占 3 个 draw call
+  // 灯头亮度分档：低=不亮 / 中=中等 / 高=完整
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.5, metalness: 0.8 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: theme.night ? 0xffd9a0 : 0x554433, emissiveIntensity: theme.night ? 0.9 : 0.3 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: theme.night ? 0xffd9a0 : 0x554433, emissiveIntensity: theme.night ? (q === 0 ? 0 : q === 1 ? 0.5 : 0.9) : (q === 0 ? 0 : q === 1 ? 0.15 : 0.3) });
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 7.2, 8); poleGeo.translate(0, 3.6, 0);
   const armGeo = new THREE.BoxGeometry(1.9, 0.14, 0.14); armGeo.translate(-0.95, 7.1, 0);
   const headGeo = new THREE.BoxGeometry(0.7, 0.16, 0.34); headGeo.translate(-1.75, 7.02, 0);
@@ -3826,7 +3848,13 @@ class World {
 
     // 环境物件
     const rand = mulberry32(level.seed * 31 + 5);
+    this.envChunks = [];
+    this._pv = new THREE.Matrix4();
+    this._frustum = new THREE.Frustum();
+    this._sphere = new THREE.Sphere();
     this.trees = new TreeSystem(this, rand);
+    // 树分块纳入统一环境裁剪：加载期只渲染相机前方100m，游戏期视锥+距离懒渲染
+    for (const c of this.trees.chunks) this.envChunks.push({ objs: [c.trunk, c.canopy], center: c.center, r: c.r, rMax: 190, visible: true });
     this._buildScenery(rand);
     this._buildBuildings(rand);
     this._buildMountains(rand);
@@ -3838,26 +3866,38 @@ class World {
     // 路灯：长赛道拉大间距，避免几百个灯柱拖垮帧率
     const lampSpacing = clamp(track.length / 26, 46, 140);
     const lampCount = Math.floor(track.length / lampSpacing);
-    const lampParts = makeLamp(th);
-    const poleInst = new THREE.InstancedMesh(lampParts.poleGeo, lampParts.poleMat, lampCount);
-    const armInst = new THREE.InstancedMesh(lampParts.armGeo, lampParts.poleMat, lampCount);
-    const headInst = new THREE.InstancedMesh(lampParts.headGeo, lampParts.headMat, lampCount);
+    const lampQ = typeof QUALITY !== 'undefined' ? QUALITY : 2;
+    this.lampQ = lampQ;
+    const lampParts = makeLamp(th, lampQ);
     const glowTex = TEX.glow;
     const lm4 = new THREE.Matrix4(), lq = new THREE.Quaternion(), lsc = new THREE.Vector3(1, 1, 1), lpv = new THREE.Vector3();
-    // 灯雾：几十个 Sprite 各自 draw call，改成一个 InstancedMesh 的发光面片
-    let glowInst = null;
-    if (th.night) {
-      const gg = new THREE.PlaneGeometry(1, 1);
-      const gm = new THREE.MeshBasicMaterial({
-        map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.75,
+    // 灯雾几何/材质只建一份，各分块共用
+    const night = th.night && lampQ >= 1;
+    let glowGeo = null, glowMat = null;
+    if (night) {
+      glowGeo = new THREE.PlaneGeometry(1, 1);
+      glowMat = new THREE.MeshBasicMaterial({
+        map: glowTex, color: 0xffd9a0, transparent: true, opacity: lampQ === 1 ? 0.5 : 0.75,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
       });
-      glowInst = new THREE.InstancedMesh(gg, gm, lampCount);
-      glowInst.frustumCulled = false;
+    }
+    // 路灯沿赛道分块：每块独立 InstancedMesh，加载期/游戏期可单独裁剪，看不到的块不渲染
+    const LCN = 6;
+    const per = Math.max(1, Math.ceil(lampCount / LCN));
+    const lchunks = [];
+    for (let i = 0; i < LCN; i++) {
+      const pole = new THREE.InstancedMesh(lampParts.poleGeo, lampParts.poleMat, per);
+      const arm = new THREE.InstancedMesh(lampParts.armGeo, lampParts.poleMat, per);
+      const head = new THREE.InstancedMesh(lampParts.headGeo, lampParts.headMat, per);
+      pole.frustumCulled = false; arm.frustumCulled = false; head.frustumCulled = false;
+      let glow = null;
+      if (night) { glow = new THREE.InstancedMesh(glowGeo, glowMat, per); glow.frustumCulled = false; }
+      this.scene.add(pole, arm, head);
+      if (glow) this.scene.add(glow);
+      lchunks.push({ pole, arm, head, glow, n: 0, glowN: 0, pos: [] });
     }
     // 灯头位置收集（实时光源池用）
     this.lampPts = [];
-    let lampPlaced = 0, glowPlaced = 0;
     for (let i = 0; i < lampCount; i++) {
       const s = track.samples[Math.floor(i / lampCount * track.samples.length)];
       const side = i % 2 === 0 ? 1 : -1;
@@ -3865,33 +3905,40 @@ class World {
       lpv.set(s.p.x + s.n.x * off * side, s.p.y, s.p.z + s.n.z * off * side);
       lq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-s.n.x * side, -s.n.z * side));
       lm4.compose(lpv, lq, lsc);
-      poleInst.setMatrixAt(lampPlaced, lm4);
-      armInst.setMatrixAt(lampPlaced, lm4);
-      headInst.setMatrixAt(lampPlaced, lm4);
-      if (glowInst) {
+      const ci = Math.min(LCN - 1, Math.floor(i / per));
+      const c = lchunks[ci];
+      c.pole.setMatrixAt(c.n, lm4); c.arm.setMatrixAt(c.n, lm4); c.head.setMatrixAt(c.n, lm4);
+      c.pos.push(lpv.x, lpv.z);
+      if (c.glow) {
         lpv.y += 6.9;
         this.lampPts.push({ x: lpv.x, y: lpv.y, z: lpv.z });
         lm4.compose(lpv, lq, lsc.set(1.15, 1.15, 1));   // 灯头小光斑（假光斑，替代 6m 大光球）
-        glowInst.setMatrixAt(glowPlaced++, lm4);
+        c.glow.setMatrixAt(c.glowN++, lm4);
         lsc.set(1, 1, 1);
       } else {
         this.lampPts.push({ x: lpv.x, y: lpv.y + 7.0, z: lpv.z });
       }
-      lampPlaced++;
+      c.n++;
     }
-    poleInst.count = armInst.count = headInst.count = lampPlaced;
-    poleInst.instanceMatrix.needsUpdate = true;
-    armInst.instanceMatrix.needsUpdate = true;
-    headInst.instanceMatrix.needsUpdate = true;
-    this.scene.add(poleInst, armInst, headInst);
-    if (glowInst) {
-      glowInst.count = glowPlaced;
-      glowInst.instanceMatrix.needsUpdate = true;
-      this.scene.add(glowInst);
-      this._lampGlow = glowInst;
+    // 分块收尾：计数、上传矩阵、算包围球，注册到统一环境裁剪
+    for (const c of lchunks) {
+      c.pole.count = c.arm.count = c.head.count = c.n;
+      c.pole.instanceMatrix.needsUpdate = true;
+      c.arm.instanceMatrix.needsUpdate = true;
+      c.head.instanceMatrix.needsUpdate = true;
+      if (c.glow) { c.glow.count = c.glowN; c.glow.instanceMatrix.needsUpdate = true; }
+      if (c.n === 0) continue;
+      let cx = 0, cz = 0;
+      for (let k = 0; k < c.pos.length; k += 2) { cx += c.pos[k]; cz += c.pos[k + 1]; }
+      cx /= (c.pos.length / 2); cz /= (c.pos.length / 2);
+      let rr = 0;
+      for (let k = 0; k < c.pos.length; k += 2) rr = Math.max(rr, Math.hypot(c.pos[k] - cx, c.pos[k + 1] - cz));
+      const objs = [c.pole, c.arm, c.head];
+      if (c.glow) objs.push(c.glow);
+      this.envChunks.push({ objs, center: new THREE.Vector3(cx, 0, cz), r: rr + 60, rMax: 220, visible: true });
     }
-    // 实时光源池：限制数量（近处灯向下照路面和树，远处靠自发光 + 假光斑）
-    const poolN = (typeof QUALITY !== 'undefined' && QUALITY >= 2) ? 6 : 4;
+    // 实时光源池：低画质路灯不亮不建光源；中 4 盏 / 高 6 盏（近处灯向下照路面和树，远处靠自发光 + 假光斑）
+    const poolN = lampQ === 0 ? 0 : lampQ === 1 ? 4 : 6;
     this.lampPool = [];
     for (let i = 0; i < poolN; i++) {
       const pl = new THREE.PointLight(0xffd9a0, 0, 22, 1.8);
@@ -3904,9 +3951,11 @@ class World {
   // 路灯光源每帧更新：点亮离玩家最近的 poolN 盏（暖色、有限 range、衰减），其余关闭
   updateLamps(px, pz) {
     const pool = this.lampPool, pts = this.lampPts;
-    if (!pool || !pts || !pts.length) return;
+    if (!pool || !pool.length || !pts || !pts.length) return;
     const n = pool.length;
-    const on = this.theme.night ? 1.5 : (this.theme === THEMES.dawn ? 0.5 : 0);
+    // 光源强度分档：低=不亮 / 中=中等 / 高=完整
+    const q = this.lampQ == null ? 2 : this.lampQ;
+    const on = q === 0 ? 0 : this.theme.night ? (q === 1 ? 0.8 : 1.5) : (this.theme === THEMES.dawn ? (q === 1 ? 0.3 : 0.5) : 0);
     for (let i = 0; i < n; i++) pool[i].intensity = 0;
     if (on === 0) return;
     const sel = [];
@@ -3928,6 +3977,40 @@ class World {
     }
   }
 
+  // 环境懒渲染：统一裁剪树/路灯/建筑分块
+  // mode='load'：加载动画期间，只渲染摄像机前方 100m 范围（旁边、后方一律不渲染）
+  // mode='race'：比赛期间，视锥 + 距离剔除，看得到才渲染，看不到的不渲染
+  updateEnvLOD(camPos, camDir, camera, mode) {
+    const chs = this.envChunks;
+    if (!chs || !chs.length) return;
+    const load = mode === 'load';
+    if (load) {
+      // 加载期：以相机为原点，只保留前方 100m 内的分块
+      const R = 100, R2 = R * R;
+      const cx = camPos.x, cz = camPos.z;
+      const fx = camDir.x, fz = camDir.z;
+      for (const c of chs) {
+        const dx = c.center.x - cx, dz = c.center.z - cz;
+        const d2 = dx * dx + dz * dz;
+        // 前方判定：分块中心到相机的方向与相机前向点积 > 0（在前方半空间）
+        const front = dx * fx + dz * fz;
+        const vis = d2 < R2 && front > 0;
+        if (vis !== c.visible) { c.visible = vis; for (const o of c.objs) o.visible = vis; }
+      }
+      return;
+    }
+    // 比赛期：视锥 + 距离（沿用 TreeSystem 的剔除口径）
+    camera.updateMatrixWorld();
+    this._pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._pv);
+    const px = camPos.x, pz = camPos.z;
+    for (const c of chs) {
+      const dx = c.center.x - px, dz = c.center.z - pz;
+      const vis = dx * dx + dz * dz < c.rMax * c.rMax && this._frustum.intersectsSphere(this._sphere.set(c.center, c.r));
+      if (vis !== c.visible) { c.visible = vis; for (const o of c.objs) o.visible = vis; }
+    }
+  }
+
   _groundY(near, x, z) {
     return groundHeight(near, x, z, this.track.level.seed);
   }
@@ -3945,12 +4028,22 @@ class World {
       emissive: th.night ? 0x2a2010 : 0x000000, emissiveIntensity: th.night ? 0.6 : 0,
     });
     const count = Math.round(110 * clamp(this.track.length / 1100, 1, 2.2));
-    const inst = new THREE.InstancedMesh(geo, mat, count);
+    // 建筑沿赛道分块：每块独立 InstancedMesh，懒渲染时只渲染看得到的块，背后/远处的块不渲染
+    const BCN = 8;
+    const per = Math.max(1, Math.ceil(count / BCN));
+    const bchunks = [];
+    for (let i = 0; i < BCN; i++) {
+      const inst = new THREE.InstancedMesh(geo, mat, per);
+      inst.frustumCulled = false;
+      this.scene.add(inst);
+      bchunks.push({ inst, n: 0, pos: [] });
+    }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
     const track = this.track;
     let n = 0;
     for (let i = 0; i < count * 3 && n < count; i++) {
-      const s = track.samples[(rand() * track.samples.length) | 0];
+      const si = (rand() * track.samples.length) | 0;
+      const s = track.samples[si];
       const side = rand() < 0.5 ? 1 : -1;
       const off = track.halfW + 62 + rand() * 150;
       const x = s.p.x + s.n.x * off * side, z = s.p.z + s.n.z * off * side;
@@ -3961,11 +4054,23 @@ class World {
       const y = Math.min(this._groundY(near, x, z), near.sm.p.y) - 4;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 0.6 - 0.3);
       m4.compose(new THREE.Vector3(x, y + hgt / 2, z), q, sc.set(w, hgt, d));
-      inst.setMatrixAt(n++, m4);
+      const ci = Math.min(BCN - 1, Math.floor(si / track.samples.length * BCN));
+      const c = bchunks[ci];
+      c.inst.setMatrixAt(c.n++, m4);
+      c.pos.push(x, z);
+      n++;
     }
-    inst.count = n;
-    inst.instanceMatrix.needsUpdate = true;
-    this.scene.add(inst);
+    for (const c of bchunks) {
+      c.inst.count = c.n;
+      c.inst.instanceMatrix.needsUpdate = true;
+      if (c.n === 0) continue;
+      let cx = 0, cz = 0;
+      for (let k = 0; k < c.pos.length; k += 2) { cx += c.pos[k]; cz += c.pos[k + 1]; }
+      cx /= (c.pos.length / 2); cz /= (c.pos.length / 2);
+      let rr = 0;
+      for (let k = 0; k < c.pos.length; k += 2) rr = Math.max(rr, Math.hypot(c.pos[k] - cx, c.pos[k + 1] - cz));
+      this.envChunks.push({ objs: [c.inst], center: new THREE.Vector3(cx, 0, cz), r: rr + 80, rMax: 260, visible: true });
+    }
   }
 
   _buildMountains(rand) {
@@ -4854,8 +4959,8 @@ const DriftFX = {
   init(world) {
     this.dispose();
     this.world = world;
-    // 胎痕：环形缓冲的贴地四边形
-    const N = QUALITY === 0 ? 320 : 600;
+    // 胎痕：环形缓冲的贴地四边形，池大小按画质分档（低160/中400/高600）
+    const N = QUALITY === 0 ? 160 : QUALITY === 1 ? 400 : 600;
     const arr = new Float32Array(N * 4 * 3);
     const index = new Uint16Array(N * 6);
     for (let i = 0; i < N; i++) {
@@ -4890,7 +4995,8 @@ const DriftFX = {
       });
     }
     this.puffs = [];
-    const n = QUALITY === 0 ? 10 : 24;
+    // 轮胎烟数量分档（低6/中16/高24）
+    const n = QUALITY === 0 ? 6 : QUALITY === 1 ? 16 : 24;
     for (let i = 0; i < n; i++) {
       const m = new THREE.SpriteMaterial({
         map: TEX.smoke, transparent: true, opacity: 0, depthWrite: false, color: 0xe8edf6,
@@ -5033,8 +5139,8 @@ const NitroFX = {
         g.fillStyle = grd; g.fillRect(0, 0, W, H);
       });
     }
-    // 池大小随画质档位缩放
-    this.N = QUALITY === 0 ? 48 : QUALITY === 1 ? 80 : 128;
+    // 池大小随画质档位缩放（低24/中80/高128）
+    this.N = QUALITY === 0 ? 24 : QUALITY === 1 ? 80 : 128;
     this.pos = new Float32Array(this.N * 3);
     this.col = new Float32Array(this.N * 3);
     this.br = new Float32Array(this.N);
@@ -5081,6 +5187,8 @@ const NitroFX = {
     this.light = new THREE.PointLight(0x66d4ff, 0, 1, 1.6);
     this.light.color.multiplyScalar(2.2);
     this.light.visible = false;
+    // 低画质不挂氮气动态光（省一个实时光源），只在中高画质启用
+    this.lightQ = QUALITY >= 1;
     world.scene.add(this.light);
     this.emit = 0; this.acc = 0;
   },
@@ -5141,7 +5249,7 @@ const NitroFX = {
       car.pos.y + cfg.low + 0.35,
       car.pos.z - f.z * (hl + 0.5)
     );
-    this.light.visible = nitro || this.emit > 0;
+    this.light.visible = this.lightQ && (nitro || this.emit > 0);
     // 氮气持续喷射：蓝粒子从两个排气口向后拖
     if (nitro) {
       this.acc += dt * 55;
@@ -5226,7 +5334,7 @@ const NitroFX = {
 /* ---------------- 剐蹭/撞击火花（护栏摩擦火花） ---------------- */
 const SparkFX = {
   world: null, points: null, mat: null,
-  pool: [], cursor: 0, N: 120,
+  pool: [], cursor: 0, N: QUALITY === 0 ? 40 : QUALITY === 1 ? 80 : 120,
   pos: null, col: null, siz: null, life: null, max: null,
   vx: null, vy: null, vz: null, br: null, bg: null, bb: null,
   acc: 0,
@@ -5315,7 +5423,8 @@ const SparkFX = {
     const cfg = car.mesh.userData.cfg;
     const sp = Math.hypot(car.vel.x, car.vel.z);
     if (sp < 7) return;
-    this.acc += dt * (24 + Math.min(50, sp * 1.6));
+    // 剐蹭速率分档：低档减半（低12+min(25,sp*0.8) / 中高 24+min(50,sp*1.6)）
+    this.acc += dt * (QUALITY === 0 ? 12 + Math.min(25, sp * 0.8) : 24 + Math.min(50, sp * 1.6));
     while (this.acc >= 1) {
       this.acc -= 1;
       const off = cfg.wid * 0.5 + 0.12;
@@ -5337,7 +5446,8 @@ const SparkFX = {
   burst(car, power) {
     if (!this.world || !this.points || !car) return;
     const cfg = car.mesh.userData.cfg;
-    const n = Math.min(26, 8 + Math.round(power * 2));
+    // 爆量分档：低档减半（低4+power / 中高 8+power）
+    const n = Math.min(QUALITY === 0 ? 13 : 26, (QUALITY === 0 ? 4 : 8) + Math.round(power * 2));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 3 + Math.random() * 6;
