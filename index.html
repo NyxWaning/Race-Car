@@ -403,6 +403,20 @@
   .loading.gone{opacity:0;pointer-events:none}
   .loading .lbl{font-size:12px;letter-spacing:.4em;color:var(--dim)}
 
+  /* 比赛加载画面：进入比赛前挡住冷加载（构建世界 + 编译着色器） */
+  .race-load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:#06070b;z-index:85;opacity:0;pointer-events:none;transition:opacity .4s}
+  .race-load.on{opacity:1;pointer-events:auto}
+  .race-load .rl-box{width:min(430px,76vw);text-align:center}
+  .race-load .rl-title{font-size:13px;letter-spacing:.5em;color:var(--gold);font-weight:700;margin-bottom:20px}
+  .race-load .rl-stage{font-size:12px;letter-spacing:.28em;color:var(--dim);margin-bottom:14px;min-height:16px;
+    animation:rlBreath 1.5s ease-in-out infinite}
+  @keyframes rlBreath{0%,100%{opacity:.5}50%{opacity:1}}
+  .race-load .rl-bar{height:3px;background:rgba(255,255,255,.08);border-radius:2px;overflow:hidden}
+  .race-load .rl-fill{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--gold));
+    border-radius:2px;transition:width .35s}
+  .race-load .rl-pct{margin-top:12px;font-size:11px;letter-spacing:.3em;color:var(--dim)}
+
   ::-webkit-scrollbar{width:7px}
   ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:4px}
   ::-webkit-scrollbar-track{background:transparent}
@@ -1068,6 +1082,14 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
 
   <div class="toast" id="toast"></div>
   <div class="loading" id="loading"><div class="lbl">LOADING</div></div>
+  <div class="race-load" id="race-load">
+    <div class="rl-box">
+      <div class="rl-title">ASPHALT RUSH</div>
+      <div class="rl-stage" id="rl-stage">准备车辆</div>
+      <div class="rl-bar"><div class="rl-fill" id="rl-fill"></div></div>
+      <div class="rl-pct" id="rl-pct">0%</div>
+    </div>
+  </div>
 </div>
 <script>
 /**
@@ -2046,6 +2068,7 @@ const Game = {
   hits: 0,
   leadClean: false,
   hudDirty: true,
+  loading: false,
   els: {},
 
   init() {
@@ -2072,19 +2095,39 @@ const Game = {
   },
 
   /* ---------- 关卡 ---------- */
+  /* 进入比赛：先弹加载画面，分阶段构建（冷加载期间起跑必卡顿）。
+     阶段间双 rAF 让浏览器先把加载画面绘制出来，重活再上主线程。 */
   start(levelId, opts) {
+    if (this.loading) return;
     const lv = LEVEL_BY_ID[levelId];
     if (!lv) return;
-    const lan = !!(opts && opts.lan);
-    const fun = !!(opts && opts.fun);
+    this.loading = true;
+    this.startAsync(lv, opts || {}).catch(err => {
+      console.error('比赛加载失败', err);
+      this.loading = false;
+      this.hideRaceLoad();
+      toast('加载失败，请重试');
+    });
+  },
+
+  async startAsync(lv, opts) {
+    const lan = !!opts.lan, fun = !!opts.fun;
+    const raf = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const stage = (p, text) => { this.showRaceLoad(p, text); return raf(); };
+
+    await stage(0, '准备车辆');
     AudioX.init();
     this.teardown();
     this.level = lv;
     this.lanMode = lan;
     this.funMode = fun;
     if (fun) Fun.checkDay();
+
+    await stage(18, '构建赛道场景');
     const world = new World(lv);
     this.world = world;
+
+    await stage(56, '装配车辆');
     DriftFX.init(world);
     NitroFX.init(world);
     SparkFX.init(world);
@@ -2170,6 +2213,30 @@ const Game = {
     this.els.burnFill.style.width = '0%';
     this.els.burnState.textContent = MODE.isMobile() ? '按住油门烧胎' : '按住 W 烧胎';
     this.els.burnState.className = 'bt-state';
+
+    // 预渲染两帧：驱动把整场 shader（车漆/树/建筑/反射/后处理）全部编译完，起跑不再顿挫
+    await stage(82, '编译着色器');
+    renderScene(this.world.scene, CameraRig.camera);
+    renderScene(this.world.scene, CameraRig.camera);
+
+    this.loading = false;
+    this.showRaceLoad(100, '出发');
+    this.hideRaceLoad();
+  },
+
+  showRaceLoad(p, text) {
+    const el = $('#race-load');
+    if (!el) return;
+    el.classList.add('on');
+    const fill = $('#rl-fill'), pct = $('#rl-pct'), st = $('#rl-stage');
+    if (fill) fill.style.width = p + '%';
+    if (pct) pct.textContent = p + '%';
+    if (st) st.textContent = text || '';
+  },
+
+  hideRaceLoad() {
+    const el = $('#race-load');
+    if (el) el.classList.remove('on');
   },
 
   teardown() {
@@ -2527,6 +2594,8 @@ const Game = {
   loop(ts) {
     const dt = Math.min(0.05, this.last ? (ts - this.last) / 1000 : 0.016);
     this.last = ts;
+    // 比赛加载期间：不跑 update、不渲展厅，主线程整个让给场景构建与 shader 编译
+    if (this.loading) { requestAnimationFrame(t => this.loop(t)); return; }
     this.update(dt);
     if (this.mode === 'race' && this.world) {
       // 天空球跟着相机，超长图跑到边缘也不会穿出天空
