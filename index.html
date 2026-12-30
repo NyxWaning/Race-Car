@@ -1898,6 +1898,15 @@ function applyQuality(q) {
     PostFX.threshold = 0.62;
     PostFX.resize();
   }
+  if (typeof AR_REFLECTORS !== 'undefined') {
+    for (const r of AR_REFLECTORS) r.visible = q >= 2; // 平面反射只在高画质开
+  }
+  if (typeof Game !== 'undefined' && Game.world && Game.world.sun) {
+    const sun = Game.world.sun;
+    sun.shadow.mapSize.set(q >= 2 ? 2048 : 1024, q >= 2 ? 2048 : 1024);
+    sun.shadow.radius = q >= 2 ? 3.0 : 1.5;
+    sun.shadow.camera.updateProjectionMatrix();
+  }
   onResize();
 }
 function onResize() {
@@ -2078,6 +2087,7 @@ const Game = {
     this.world = world;
     DriftFX.init(world);
     NitroFX.init(world);
+    SparkFX.init(world);
 
     const perf = perfOf(SAVE.current);
     const def = CAR_BY_ID[SAVE.current];
@@ -2165,6 +2175,7 @@ const Game = {
   teardown() {
     DriftFX.dispose();
     NitroFX.dispose();
+    SparkFX.dispose();
     GhostFX.dispose();
     // 退赛/重开/新一局：复位暂停与联机局内状态，否则第二局会卡在 paused 或旧 goDeadline
     this.paused = false;
@@ -2342,6 +2353,7 @@ const Game = {
     DriftFX.update(dt, p, p.drift * (p.onRoad ? 1 : 0.7) + (p.speedKmh > 30 ? 0.2 * p.hbMix : 0));
     // 氮气粒子 + 动态光（粒子与光每帧按 sin(t*60+x*10)+random() 高频抖动）
     NitroFX.update(dt, p, p.nitroOn, this.time);
+    SparkFX.update(dt);
     // 漂移结束 → 小喷：长按手刹 0.5 秒后松开才结算（补氮气 + 橙色爆开）
     // 按住期间累计时长，松手时满 0.5 秒触发；不足 0.5 秒松手作废重来
     if (Input.handbrake) {
@@ -2394,6 +2406,14 @@ const Game = {
     sun.target.position.copy(p.pos);
     sun.position.copy(p.pos).add(new THREE.Vector3(w.theme.sunPos[0] * 90, 120, w.theme.sunPos[2] * 90));
     sun.target.updateMatrixWorld();
+    // 树林分块 LOD：视锥 + 距离剔除（TreeSystem）
+    if (w.trees) w.trees.updateLOD(p.pos, CameraRig.camera);
+    if (w.updateLamps) w.updateLamps(p.pos.x, p.pos.z);
+    // 平面反射板跟随（改动2）
+    if (w.reflector) {
+      const sp = w.track.sampleAt(p.trackHint);
+      w.reflector.position.set(p.pos.x, sp.p.y + 0.04, p.pos.z);
+    }
 
     // 音频
     const rpm = clamp(Math.abs(info.vLong) / Math.max(1, p.perf.topSpeed / 3.6), 0, 1);
@@ -2521,6 +2541,7 @@ const Game = {
 
 function onImpact(power) {
   if (Game.mode === 'race' && Game.state !== 'finished' && Game.player) Game.hits++;
+  if (typeof SparkFX !== 'undefined' && Game.player) SparkFX.burst(Game.player, power);
   AudioX.crash(clamp(power / 90, 0.04, 0.3));
   flashScreen(0.10, '#ffb060');
 }
@@ -2628,6 +2649,105 @@ const Fun = {
   },
 };
 /* ============================================================
+   reflector 模块：赛道平面反射（改动2 平面反射）
+   手写实现（思路同 three r149 examples Reflector）：
+   - 一块跟随玩家的半透明镜面，把镜像相机渲染的画面投到路面上
+   - 只在高画质（QUALITY>=2）生效；镜像渲染期间临时关阴影（省一次 shadow 重渲）
+   - 镜像会翻转三角形绕序，FrontSide 材质会被剔除，渲染前把非 DoubleSide 材质 side 反转
+   ============================================================ */
+const AR_REFLECTORS = [];
+
+function makeRoadReflector(halfW, halfLen, resolution) {
+  // 平面几何 rotateX 后法线朝 +Y，位置由调用方每帧跟随玩家设置
+  const geo = new THREE.PlaneGeometry(halfW * 2, halfLen * 2);
+  geo.rotateX(-Math.PI / 2);
+  const rt = new THREE.WebGLRenderTarget(resolution, resolution, { stencilBuffer: false });
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: {
+      tMirror: { value: null },
+      textureMatrix: { value: new THREE.Matrix4() },
+      uHalf: { value: new THREE.Vector2(halfW, halfLen) },
+      uOpacity: { value: 0.16 },
+    },
+    vertexShader: `varying vec2 vUv; varying vec2 vLocal;
+uniform mat4 textureMatrix;
+void main(){
+  vLocal = position.xy;
+  vec4 m = textureMatrix * vec4(position, 1.0);
+  vUv = m.xy / m.w;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+    fragmentShader: `varying vec2 vUv; varying vec2 vLocal;
+uniform sampler2D tMirror;
+uniform vec2 uHalf;
+uniform float uOpacity;
+void main(){
+  // 边缘淡出：跟随移动时不会露出硬边
+  vec2 d = abs(vLocal) / uHalf;
+  float edge = 1.0 - smoothstep(0.55, 1.0, max(d.x, d.y));
+  vec3 c = texture2D(tMirror, vUv).rgb;
+  gl_FragColor = vec4(c, uOpacity * edge);
+}`,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.userData.rt = rt;
+
+  const _cam = new THREE.PerspectiveCamera();
+  const _refl = new THREE.Matrix4();
+  const _texMat = new THREE.Matrix4();
+  const _scale = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    const hi = typeof QUALITY !== 'undefined' && QUALITY >= 2;
+    if (!hi) { mesh.visible = false; return; }
+    mesh.visible = true;
+
+    // 反射平面法线朝上（n=(0,1,0)），过 mesh.position：constant = position.y
+    _refl.set(1, 0, 0, 0, 0, -1, 0, 2 * mesh.position.y, 0, 0, 1, 0, 0, 0, 0, 1);
+    _cam.matrixWorldAutoUpdate = false;
+    _cam.matrixWorld.copy(camera.matrixWorld);
+    _cam.matrixWorld.multiply(_refl);
+    _cam.projectionMatrix.copy(camera.projectionMatrix);
+    _cam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    _cam.matrixWorldInverse.copy(_refl).multiply(camera.matrixWorldInverse);
+    _texMat.copy(_scale);
+    _texMat.multiply(_cam.projectionMatrix);
+    _texMat.multiply(_cam.matrixWorldInverse);
+    _texMat.multiply(mesh.matrixWorld);
+    _texMat.multiply(_refl);
+    mat.uniforms.textureMatrix.value.copy(_texMat);
+
+    // 镜像渲染：关阴影省一次 shadow 重渲；side 反转防 FrontSide 被剔除
+    const wasShadow = renderer.shadowMap.enabled;
+    const wasRT = renderer.getRenderTarget();
+    renderer.shadowMap.enabled = false;
+    const sides = [];
+    scene.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mm of ms) {
+        if (mm && mm.side !== THREE.DoubleSide) { sides.push(mm); mm.__arSide = mm.side; mm.side = mm.side === THREE.FrontSide ? THREE.BackSide : THREE.FrontSide; }
+      }
+    });
+    mesh.visible = false;
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, _cam);
+    renderer.setRenderTarget(wasRT);
+    mesh.visible = true;
+    for (const mm of sides) mm.side = mm.__arSide;
+    renderer.shadowMap.enabled = wasShadow;
+    mat.uniforms.tMirror.value = rt.texture;
+  };
+
+  AR_REFLECTORS.push(mesh);
+  return mesh;
+}
+/* ============================================================
    assets 模块：主题数据 / 程序化纹理 / 环境反射 / 天空 /
    赛道 / 地形 / 路面护栏 / 环境物件 / 世界构建 / 展示台
    （由单文件按职责拆分而来，代码逻辑与缩进保持原样）
@@ -2637,17 +2757,36 @@ const Fun = {
 const THEMES = {
   sunset: { sky: [0x1d2a52, 0xff8a4c], fog: 0xe08a5a, fogD: 0.0016, grass: 0x51603a, road: 0x2b2c31,
     sun: [0xffb070, 1.6], amb: [0x8fa0c8, 0.55], sunPos: [-0.55, 0.24, -1], night: false, accent: '#ff8a4c' },
-  night:  { sky: [0x03040d, 0x16203c], fog: 0x0a1020, fogD: 0.0026, grass: 0x1b2a2a, road: 0x232529,
+  night:  { sky: [0x03040d, 0x16203c], fog: 0x0a1020, fogD: 0.0018, grass: 0x1b2a2a, road: 0x232529,
     sun: [0x8fa6ff, 0.55], amb: [0x2a3a66, 0.5], sunPos: [0.3, 0.5, 0.4], night: true, accent: '#48a0ff' },
   coast:  { sky: [0x2f7fd0, 0xcfeaff], fog: 0xb9dcf0, fogD: 0.0011, grass: 0x6a7f4a, road: 0x2e3036,
     sun: [0xfff2d8, 2.0], amb: [0x9fc4e8, 0.6], sunPos: [0.5, 0.62, 0.2], night: false, accent: '#39c8ff' },
-  city:   { sky: [0x06060f, 0x241a3c], fog: 0x120e22, fogD: 0.0022, grass: 0x1a1a26, road: 0x222429,
+  city:   { sky: [0x06060f, 0x241a3c], fog: 0x120e22, fogD: 0.0015, grass: 0x1a1a26, road: 0x222429,
     sun: [0xb9a6ff, 0.6], amb: [0x302a58, 0.55], sunPos: [-0.4, 0.42, 0.5], night: true, accent: '#b46bff' },
   desert: { sky: [0x3f7fb8, 0xf2d9ae], fog: 0xe2c79b, fogD: 0.0013, grass: 0xa88a5c, road: 0x35322e,
     sun: [0xfff0cd, 2.2], amb: [0xd8c8a8, 0.6], sunPos: [0.35, 0.75, 0.1], night: false, accent: '#ffb84d' },
   dawn:   { sky: [0x1b1838, 0xffa9b8], fog: 0xd79aa8, fogD: 0.0016, grass: 0x4a5240, road: 0x2a2b30,
     sun: [0xffc8b0, 1.7], amb: [0x8f8fc0, 0.58], sunPos: [-0.2, 0.3, -0.9], night: false, accent: '#ff7b9c' },
 };
+
+/* ---------------- 程序化噪声（fbm 值噪声，改动2） ---------------- */
+function hash2(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function valueNoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y, oct) {
+  let s = 0, amp = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) { s += valueNoise(x * f, y * f) * amp; amp *= 0.5; f *= 2; }
+  return s;
+}
 
 /* ---------------- 程序化纹理 ---------------- */
 function canvasTex(w, h, draw, repeat) {
@@ -2669,6 +2808,15 @@ function makeRoadTexture() {
       const v = Math.random();
       g.fillStyle = `rgba(${170 + v * 60 | 0},${172 + v * 60 | 0},${182 + v * 60 | 0},${0.03 + Math.random() * 0.05})`;
       g.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 2.4, 1 + Math.random() * 2.4);
+    }
+    // 沥青颗粒（fbm 大尺度变化，改动2 程序化噪声）
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        const v = fbm(x * 0.05, y * 0.05, 3);
+        const dark = v < 0.5;
+        g.fillStyle = `rgba(${dark ? 152 : 198},${dark ? 154 : 200},${dark ? 162 : 210},${0.05 + v * 0.10})`;
+        g.fillRect(x, y, 2, 2);
+      }
     }
     // 细微裂纹/补丁
     for (let i = 0; i < 26; i++) {
@@ -2699,6 +2847,233 @@ function makeRoadTexture() {
     g.fillRect(W * 0.040, 0, 3, H); g.fillRect(W * 0.957, 0, 3, H);
   }, true);
 }
+function makeRoadNormalTexture() {
+  // 法线贴图：从 fbm 高度场 Sobel 求梯度，模拟沥青凹凸（改动2）
+  const W = 256, H = 256;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const v = fbm(x * 0.06, y * 0.06, 3) * 0.85 + valueNoise(x * 1.3, y * 1.3) * 0.15;
+      d[(y * W + x) * 4] = v * 255;
+    }
+  }
+  const out = g.createImageData(W, H);
+  const od = out.data, st = 2.2;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const x0 = (x + W - 1) % W, x1 = (x + 1) % W;
+      const y0 = (y + H - 1) % H, y1 = (y + 1) % H;
+      const tl = d[(y0 * W + x0) * 4] / 255, tc = d[(y0 * W + x) * 4] / 255, tr = d[(y0 * W + x1) * 4] / 255;
+      const ml = d[(y * W + x0) * 4] / 255, mr = d[(y * W + x1) * 4] / 255;
+      const bl = d[(y1 * W + x0) * 4] / 255, bc = d[(y1 * W + x) * 4] / 255, br = d[(y1 * W + x1) * 4] / 255;
+      const dx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+      const dy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+      const o = (y * W + x) * 4;
+      od[o] = clamp(0.5 - dx * st * 0.5, 0, 1) * 255;
+      od[o + 1] = clamp(0.5 - dy * st * 0.5, 0, 1) * 255;
+      od[o + 2] = 255;
+      od[o + 3] = 255;
+    }
+  }
+  g.putImageData(out, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.LinearEncoding;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+function makeRoadRoughTexture() {
+  // 粗糙度贴图（G 通道）：中央行驶带偏滑、白线光滑、路肩粗糙（改动2）
+  const t = canvasTex(256, 256, (g, W, H) => {
+    g.fillStyle = '#9c9c9c'; g.fillRect(0, 0, W, H);
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        const v = fbm(x * 0.05, y * 0.05, 3);
+        const vv = 0.55 + v * 0.28;
+        g.fillStyle = `rgb(${(vv * 255) | 0},${(vv * 255) | 0},${(vv * 255) | 0})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+    // 白线（中央虚线 + 两侧实线）更光滑
+    g.fillStyle = '#5c5c5c';
+    g.fillRect(W * 0.492, 0, W * 0.016, H * 0.375);
+    g.fillRect(W * 0.052, 0, W * 0.012, H);
+    g.fillRect(W * 0.936, 0, W * 0.012, H);
+    // 路肩更粗糙
+    g.fillStyle = '#d0d0d0';
+    g.fillRect(0, 0, W * 0.040, H);
+    g.fillRect(W * 0.960, 0, W * 0.040, H);
+  }, true);
+  t.encoding = THREE.LinearEncoding;
+  return t;
+}
+function makeRoadAOTexture() {
+  // AO 贴图：横向渐变，路肩/护栏遮挡处暗（改动2 环境光遮蔽）
+  return canvasTex(256, 2, (g, W, H) => {
+    const grad = g.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, '#6e6e6e');
+    grad.addColorStop(0.045, '#7d7d7d');
+    grad.addColorStop(0.09, '#f0f0f0');
+    grad.addColorStop(0.91, '#f0f0f0');
+    grad.addColorStop(0.955, '#7d7d7d');
+    grad.addColorStop(1, '#6e6e6e');
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  }, false);
+}
+
+/* 通用高度场 → 法线贴图（Sobel 求梯度，Repeat 包裹） */
+function makeNormalFromHeight(W, H, heightFn, st) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      d[(y * W + x) * 4] = clamp(heightFn(x, y), 0, 1) * 255;
+    }
+  }
+  const out = g.createImageData(W, H);
+  const od = out.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const x0 = (x + W - 1) % W, x1 = (x + 1) % W;
+      const y0 = (y + H - 1) % H, y1 = (y + 1) % H;
+      const tl = d[(y0 * W + x0) * 4] / 255, tc = d[(y0 * W + x) * 4] / 255, tr = d[(y0 * W + x1) * 4] / 255;
+      const ml = d[(y * W + x0) * 4] / 255, mr = d[(y * W + x1) * 4] / 255;
+      const bl = d[(y1 * W + x0) * 4] / 255, bc = d[(y1 * W + x) * 4] / 255, br = d[(y1 * W + x1) * 4] / 255;
+      const dx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+      const dy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+      const o = (y * W + x) * 4;
+      od[o] = clamp(0.5 - dx * st * 0.5, 0, 1) * 255;
+      od[o + 1] = clamp(0.5 - dy * st * 0.5, 0, 1) * 255;
+      od[o + 2] = 255;
+      od[o + 3] = 255;
+    }
+  }
+  g.putImageData(out, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.LinearEncoding;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+/* 地形（大地）贴图族：灰度斑驳底纹 + 草面法线 + 粗糙度；色调由顶点色提供 */
+function makeGroundMaps() {
+  const W = 256, H = 256;
+  const map = canvasTex(W, H, (g, w, h) => {
+    g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const v = fbm(x * 0.045, y * 0.045, 3);
+        const vv = 0.70 + v * 0.36;
+        g.fillStyle = `rgb(${(vv * 255) | 0},${(vv * 255) | 0},${(vv * 255) | 0})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+    // 草丛点状细节
+    for (let i = 0; i < 2600; i++) {
+      const v = 0.45 + Math.random() * 0.6;
+      g.fillStyle = `rgba(${(v * 255) | 0},${(v * 255) | 0},${(v * 255) | 0},${0.06 + Math.random() * 0.16})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 3);
+    }
+  }, true);
+  const normal = makeNormalFromHeight(W, H, (x, y) => fbm(x * 0.09, y * 0.09, 3) * 0.8 + valueNoise(x * 1.7, y * 1.7) * 0.2, 1.8);
+  const rough = canvasTex(W, H, (g, w, h) => {
+    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const v = fbm(x * 0.05, y * 0.05, 3);
+        const vv = 0.80 + v * 0.18;
+        g.fillStyle = `rgb(${(vv * 255) | 0},${(vv * 255) | 0},${(vv * 255) | 0})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+  }, true);
+  rough.encoding = THREE.LinearEncoding;
+  return { map, normal, rough };
+}
+
+/* 护栏贴图族：金属横筋 + 铆钉底纹 + 法线 + 粗糙度 + 底部遮挡 AO */
+function makeBarrierMaps() {
+  const W = 256, H = 128;
+  const map = canvasTex(W, H, (g, w, h) => {
+    g.fillStyle = '#9c9fa4'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const v = fbm(x * 0.06, y * 0.06, 3);
+        const vv = 0.78 + v * 0.30;
+        g.fillStyle = `rgb(${(vv * 255) | 0},${(vv * 255) | 0},${(vv * 255) | 0})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+    // 横筋（凸棱高光 + 下沿阴影）
+    const ribs = 4;
+    for (let i = 0; i < ribs; i++) {
+      const y = ((i + 0.5) / ribs) * h;
+      g.fillStyle = 'rgba(228,230,233,0.55)';
+      g.fillRect(0, y - 2, w, 4);
+      g.fillStyle = 'rgba(50,52,56,0.45)';
+      g.fillRect(0, y + 2, w, 3);
+    }
+    // 铆钉（8 列 × 2 行）
+    for (let u = 0; u < 8; u++) {
+      const x = (u + 0.5) / 8 * w;
+      for (const vy of [0.3, 0.7]) {
+        const y = vy * h;
+        g.fillStyle = 'rgba(235,237,240,0.85)';
+        g.beginPath(); g.arc(x, y, 3, 0, 6.283); g.fill();
+        g.fillStyle = 'rgba(60,62,66,0.7)';
+        g.beginPath(); g.arc(x + 1, y + 1, 2, 0, 6.283); g.fill();
+      }
+    }
+  }, true);
+  const normal = makeNormalFromHeight(W, H, (x, y) => {
+    const u = (x / W) * 8, v = y / H;
+    let hgt = fbm(x * 0.06, y * 0.06, 3) * 0.15;
+    const ry = (((y / H) * 4 + 0.5) % 1) - 0.5;
+    hgt += Math.exp(-ry * ry * 50) * 0.5;
+    let best = 1e9;
+    for (const vy of [0.3, 0.7]) {
+      const du = u - (Math.floor(u) + 0.5), dv = v - vy;
+      best = Math.min(best, du * du + dv * dv);
+    }
+    hgt += Math.exp(-best * 300) * 0.55;
+    return hgt;
+  }, 2.6);
+  const rough = canvasTex(W, H, (g, w, h) => {
+    g.fillStyle = '#949494'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const v = fbm(x * 0.06, y * 0.06, 3);
+        const vv = 0.52 + v * 0.22;
+        g.fillStyle = `rgb(${(vv * 255) | 0},${(vv * 255) | 0},${(vv * 255) | 0})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+    for (let u = 0; u < 8; u++) {
+      const x = (u + 0.5) / 8 * w;
+      for (const vy of [0.3, 0.7]) {
+        g.fillStyle = '#4a4a4a';
+        g.beginPath(); g.arc(x, vy * h, 3, 0, 6.283); g.fill();
+      }
+    }
+  }, true);
+  rough.encoding = THREE.LinearEncoding;
+  const ao = canvasTex(256, 2, (g, w, h) => {
+    // 底部（地面遮挡）暗，顶部亮；v=0 是底
+    const grad = g.createLinearGradient(0, h, 0, 0);
+    grad.addColorStop(0, '#b0b0b0');
+    grad.addColorStop(1, '#f2f2f2');
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  }, false);
+  ao.encoding = THREE.LinearEncoding;
+  return { map, normal, rough, ao };
+}
+
 function makeGroundTexture(base, spots) {
   return canvasTex(256, 256, (g, W, H) => {
     g.fillStyle = base; g.fillRect(0, 0, W, H);
@@ -2739,6 +3114,23 @@ function makeBuildingTexture(theme) {
 
 /* ---------------- TEX 初始化（原位于 03_race.js 顶部） ---------------- */
 TEX.road = makeRoadTexture();
+TEX.roadNormal = makeRoadNormalTexture();
+TEX.roadRough = makeRoadRoughTexture();
+TEX.roadAO = makeRoadAOTexture();
+TEX.ground = makeGroundMaps();
+TEX.barrier = makeBarrierMaps();
+TEX.barkMap = canvasTex(128, 256, (g, W, H) => {
+  // 树皮：纵长 fbm 条纹 + 噪波凹凸，配法线贴图出沟壑
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const v = fbm(x * 0.16, y * 0.04, 3);
+      const t = 0.55 + v * 0.45;
+      g.fillStyle = `rgb(${(t * 128) | 0},${(t * 88) | 0},${(t * 58) | 0})`;
+      g.fillRect(x, y, 1, 1);
+    }
+  }
+}, true);
+TEX.barkNormal = makeNormalFromHeight(128, 256, (x, y) => fbm(x * 0.16, y * 0.04, 3) * 0.7 + valueNoise(x * 0.7, y * 0.35) * 0.3, 2.2);
 TEX.glow = makeGlowTexture();
 TEX.shadow = canvasTex(128, 128, (g, W, H) => {
   const grd = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2);
@@ -2919,6 +3311,14 @@ class Track {
 }
 
 /* ---------------- 地形 ---------------- */
+function groundHeight(near, x, z, seed) {
+  const d = near.dist, ty = near.sm.p.y;
+  const w = Math.exp(-(d * d) / (2 * 42 * 42));
+  // 改动2 程序化噪声：fbm 两层（大起伏 + 细节），比原来 sin/cos 伪噪声更自然
+  const n = (fbm(x * 0.012 + seed * 3.7, z * 0.012 + seed * 1.3, 4) - 0.5) * 10.0 +
+            (fbm(x * 0.05 + seed * 9.1, z * 0.05 - seed * 4.7, 2) - 0.5) * 1.8;
+  return ty * w + n * (1 - w) - (1 - w) * 1.2;
+}
 function buildTerrain(track, theme) {
   const bbox = new THREE.Box3();
   track.samples.forEach(s => bbox.expandByPoint(s.p));
@@ -2937,28 +3337,35 @@ function buildTerrain(track, theme) {
   const cB = new THREE.Color(theme.grass).multiplyScalar(0.62);
   const cRoad = new THREE.Color(0x3a3a34);
   const tmp = new THREE.Color();
+  const seed = track.level.seed;
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const near = track.nearestCoarse(x, z);
     const d = near.dist;
-    const ty = near.sm.p.y;
-    const w = Math.exp(-(d * d) / (2 * 42 * 42));
-    const noise = Math.sin(x * 0.021) * Math.cos(z * 0.017) * 3.2 +
-      Math.sin(x * 0.007 + z * 0.011) * 5.5;
-    let h = ty * w + noise * (1 - w) - (1 - w) * 1.2;
-    if (d < track.halfW + 6) h = Math.min(h, ty - 0.45);
-    if (d < track.halfW + 1.2) h = ty - 0.9;
+    const h0 = groundHeight(near, x, z, seed);
+    let h = h0;
+    if (d < track.halfW + 6) h = Math.min(h, near.sm.p.y - 0.45);
+    if (d < track.halfW + 1.2) h = near.sm.p.y - 0.9;
     pos.setY(i, h);
 
-    const shade = clamp(0.72 + (noise * 0.02) + (Math.random() - 0.5) * 0.1, 0.5, 1.1);
+    const n1 = fbm(x * 0.012 + seed * 3.7, z * 0.012 + seed * 1.3, 3);
+    const shade = clamp(0.72 + (n1 - 0.5) * 0.22 + (Math.random() - 0.5) * 0.1, 0.5, 1.1);
     tmp.copy(cA).lerp(cB, clamp((d - 20) / 220, 0, 1)).multiplyScalar(shade);
     if (d < track.halfW + 2) tmp.lerp(cRoad, 0.75);
     colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.0 });
+  // 地形贴图：uv 从整图 0..1 放大平铺，配法线/粗糙度细节；色调仍由顶点色控制
+  const uvA = geo.attributes.uv.array;
+  const GR = 24;
+  for (let i = 0; i < uvA.length; i++) uvA[i] *= GR;
+  geo.attributes.uv.needsUpdate = true;
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, map: TEX.ground.map, normalMap: TEX.ground.normal, roughnessMap: TEX.ground.rough,
+    roughness: 0.96, metalness: 0.0, normalScale: new THREE.Vector2(0.7, 0.7),
+  });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   return mesh;
@@ -2985,10 +3392,19 @@ function buildRoad(track) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
+  // 改动2：法线/粗糙度贴图加凹凸细节，aoMap 做路肩遮挡；aoMap 需要第二套 UV
+  const uv2 = new Float32Array(uv.slice());
+  geo.setAttribute('uv2', new THREE.BufferAttribute(uv2, 2));
   const rk = TEX.road.clone(); rk.needsUpdate = true;
   rk.wrapS = THREE.ClampToEdgeWrapping; rk.wrapT = THREE.RepeatWrapping;
   rk.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const mat = new THREE.MeshStandardMaterial({ map: rk, roughness: 0.72, metalness: 0.06 });
+  const ao = TEX.roadAO.clone(); ao.needsUpdate = true;
+  ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping;
+  ao.encoding = THREE.LinearEncoding;
+  const mat = new THREE.MeshStandardMaterial({
+    map: rk, normalMap: TEX.roadNormal, roughnessMap: TEX.roadRough, aoMap: ao,
+    roughness: 0.72, metalness: 0.06, normalScale: new THREE.Vector2(0.9, 0.9),
+  });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   return mesh;
@@ -3015,30 +3431,273 @@ function buildBarrier(track, side, color) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide });
+  // 护栏贴图族：金属横筋/铆钉 + 法线/粗糙度 + 底部 AO；aoMap 需要第二套 UV
+  geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uv.slice()), 2));
+  const bm = TEX.barrier.map.clone(); bm.needsUpdate = true;
+  const ba = TEX.barrier.ao.clone(); ba.needsUpdate = true;
+  ba.wrapS = ba.wrapT = THREE.ClampToEdgeWrapping;
+  const mat = new THREE.MeshStandardMaterial({
+    color, map: bm, normalMap: TEX.barrier.normal, roughnessMap: TEX.barrier.rough, aoMap: ba,
+    roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide, normalScale: new THREE.Vector2(1.1, 1.1),
+  });
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = false; m.receiveShadow = true;
   return m;
 }
 
 /* ---------------- 环境物件 ---------------- */
-function makeTreeMesh(theme, rand, count) {
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6);
-  trunkGeo.translate(0, 1.3, 0);
-  const leafGeo = theme.grass === 0xa88a5c
-    ? new THREE.ConeGeometry(1.5, 4.4, 7)
-    : new THREE.ConeGeometry(2.0, 5.6, 8);
-  leafGeo.translate(0, 4.4, 0);
-  const trunk = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.95 }), count);
-  const leaf = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ color: theme.night ? 0x16301f : 0x2f5a2c, roughness: 0.9 }), count);
-  trunk.castShadow = false; leaf.castShadow = true; leaf.receiveShadow = false;
-  return { trunk, leaf };
+/* 精细树：板根 + 3~5 级弯曲分枝的树干（带锥度圆柱，法线贴图树皮），
+   枝梢挂椭球叶簇（顶点色深浅 + 双面透光感）。
+   先 buildTreeTemplate 生成一棵，再 TreeBatch 随机变体批量合并成两个静态 buffer（2 draw call）。 */
+function treeCyl(parts, x1, y1, z1, x2, y2, z2, r1, r2, seg) {
+  const len = Math.hypot(x2 - x1, y2 - y1, z2 - z1);
+  if (len < 1e-4) return;
+  const g = new THREE.CylinderGeometry(r2, r1, len, seg, 1);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x2 - x1, y2 - y1, z2 - z1).normalize());
+  g.applyQuaternion(q);
+  g.translate((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
+  const ng = g.index ? g.toNonIndexed() : g;
+  const p = ng.attributes.position, n = ng.attributes.normal, u = ng.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    parts.pos.push(p.getX(i), p.getY(i), p.getZ(i));
+    parts.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+    parts.uv.push(u.getX(i), u.getY(i));
+  }
+  g.dispose();
+}
+function treeLeaf(parts, x, y, z, rx, ry, rz, cr, cg, segW, segH) {
+  const s = new THREE.SphereGeometry(1, segW || 5, segH || 3);
+  s.scale(rx, ry, rz);
+  s.translate(x, y, z);
+  const ng = s.index ? s.toNonIndexed() : s;
+  const p = ng.attributes.position, n = ng.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    parts.pos.push(p.getX(i), p.getY(i), p.getZ(i));
+    parts.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+    parts.col.push(cr, cg, 0.12);
+  }
+  s.dispose();
+}
+function rootFlare(rand, trunk, r0) {
+  const n = 2 + (rand() * 2 | 0);
+  for (let i = 0; i < n; i++) {
+    const az = (i / n) * TAU + rand() * 0.6;
+    const tilt = 1.05 + rand() * 0.4;
+    const len = 0.55 + rand() * 0.4;
+    const end = new THREE.Vector3(Math.cos(az) * Math.cos(tilt), 0.05 - Math.sin(tilt), Math.sin(az) * Math.cos(tilt)).multiplyScalar(len);
+    end.y += 0.05;
+    treeCyl(trunk, 0, 0.05, 0, end.x, end.y, end.z, r0 * 0.55, r0 * 0.18, 5);
+  }
+}
+function growBranch(rand, trunk, leafFn, start, dir, len, r, depth, maxDepth, theme, tips) {
+  // 每段圆柱自带随机偏折，弯出自然形态；主干分 3 段，细枝 1~2 段
+  const segs = depth === 0 ? 3 : (len > 0.9 ? 2 : 1);
+  const segLen = len / segs;
+  let pos = start.clone();
+  let d = dir.clone().normalize();
+  for (let si = 0; si < segs; si++) {
+    const bend = (rand() - 0.5) * (depth === 0 ? 0.22 : 0.34);
+    if (bend !== 0) {
+      d.applyAxisAngle(new THREE.Vector3(rand() - 0.5, 0.3, rand() - 0.5).normalize(), bend);
+    }
+    const nxt = pos.clone().addScaledVector(d, segLen);
+    const rr = r * (1 - 0.22 * (si / segs));
+    treeCyl(trunk, pos.x, pos.y, pos.z, nxt.x, nxt.y, nxt.z, rr, rr * 0.8, 4);
+    pos.copy(nxt);
+  }
+  if (depth >= maxDepth) {
+    if (leafFn) leafFn(rand, pos, d, theme);
+    tips.push(pos);
+    return;
+  }
+  const n = depth === 0 ? (2 + (rand() * 2 | 0)) : (rand() < 0.55 ? 2 : 1);
+  const tilt = (0.62 - depth * 0.10) * (0.75 + rand() * 0.55);
+  let ax = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), d);
+  if (ax.lengthSq() < 1e-6) ax.set(1, 0, 0); else ax.normalize();
+  for (let i = 0; i < n; i++) {
+    const az = rand() * TAU;
+    const sub = d.clone();
+    sub.applyAxisAngle(ax, tilt);
+    sub.applyAxisAngle(d, az);
+    growBranch(rand, trunk, leafFn, pos, sub, len * (0.58 + rand() * 0.18), r * 0.55, depth + 1, maxDepth, theme, tips);
+  }
+}
+/* 树冠：单个冠团 = 球心原点密布 6~9 个低模椭球，每棵树挂 4~10 个冠团（实例矩阵摆放） */
+function buildCanopyGeo(rand, theme) {
+  const parts = { pos: [], nrm: [], col: [] };
+  const n = 6 + (rand() * 4 | 0);
+  const base = theme.night ? [0.10, 0.20] : [0.24, 0.44];
+  for (let i = 0; i < n; i++) {
+    const rr = 0.30 + Math.pow(rand(), 0.6) * 0.55;
+    const a = rand() * Math.PI * 2, ph = Math.acos(2 * rand() - 1);
+    treeLeaf(parts,
+      Math.sin(ph) * Math.cos(a) * rr, Math.sin(ph) * Math.sin(a) * rr * 0.8, Math.cos(ph) * rr,
+      (0.32 + rand() * 0.34), (0.28 + rand() * 0.30), (0.32 + rand() * 0.34),
+      base[0] * (0.70 + rand() * 0.5), base[1] * (0.70 + rand() * 0.5), 3, 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(parts.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(parts.nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(parts.col, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+/* 树干：板根 + 分枝（不带叶），实例化共用；传 tipsOut 数组则收集各级枝梢（树冠锚点） */
+function buildTrunkGeo(rand, theme, tipsOut) {
+  const trunk = { pos: [], nrm: [], uv: [] };
+  const maxDepth = 3 + (rand() * 2 | 0);
+  const H = 2.2 + rand() * 1.7;
+  const r0 = 0.24 + rand() * 0.14;
+  rootFlare(rand, trunk, r0);
+  growBranch(rand, trunk, null, new THREE.Vector3(0, 0.06, 0), new THREE.Vector3(0, 1, 0), H, r0, 0, maxDepth, theme, tipsOut || []);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(trunk.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(trunk.nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(trunk.uv, 2));
+  g.computeBoundingSphere();
+  return g;
+}
+/* 树林：20m×20m 生成格（每格 10~20 棵，fbm 密度成片），3×3 格合成一个 60m 渲染组实例化；
+   视锥 + 距离剔除按渲染组开关 */
+const TREE_CELL = 20;
+const TREE_GROUP = 3;
+const TREE_LOD_RADIUS = 190;
+class TreeSystem {
+  constructor(world, rand) {
+    this.world = world;
+    const th = world.theme, track = world.track;
+    const bbox = new THREE.Box3();
+    track.samples.forEach(s => bbox.expandByPoint(s.p));
+    const pad = 130;
+    this.minX = bbox.min.x - pad; this.minZ = bbox.min.z - pad;
+    this.gnx = Math.max(2, Math.ceil((bbox.max.x + pad - this.minX) / TREE_CELL));
+    this.gnz = Math.max(2, Math.ceil((bbox.max.z + pad - this.minZ) / TREE_CELL));
+    this.seedOff = rand() * 100;
+    this.trunkMat = new THREE.MeshStandardMaterial({ map: TEX.barkMap, normalMap: TEX.barkNormal, roughness: 0.95, metalness: 0 });
+    this.canopyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    this.trunkTmpl = [];
+    this.trunkTips = [];
+    for (let i = 0; i < 2; i++) {
+      const tips = [];
+      this.trunkTmpl.push(buildTrunkGeo(rand, th, tips));
+      this.trunkTips.push(tips);
+    }
+    this.canopyTmpl = [buildCanopyGeo(rand, th), buildCanopyGeo(rand, th), buildCanopyGeo(rand, th), buildCanopyGeo(rand, th)];
+    this.chunks = [];
+    this._sphere = new THREE.Sphere();
+    this._frustum = new THREE.Frustum();
+    this._projView = new THREE.Matrix4();
+    this.build(rand);
+  }
+  build(rand) {
+    const track = this.world.track, world = this.world;
+    const gc = TREE_GROUP, cell = TREE_CELL;
+    const gcx = Math.ceil(this.gnx / gc), gcz = Math.ceil(this.gnz / gc);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pv = new THREE.Vector3();
+    for (let gz = 0; gz < gcz; gz++) {
+      for (let gx = 0; gx < gcx; gx++) {
+        const trees = [];   // {px,py,pz,yRot,scl}
+        for (let cz = 0; cz < gc; cz++) {
+          for (let cx = 0; cx < gc; cx++) {
+            const ix = gx * gc + cx, iz = gz * gc + cz;
+            if (ix >= this.gnx || iz >= this.gnz) continue;
+            // 格中心离赛道 >34m 直接跳过（树只种赛道旁 30m 带内）
+            const ccx = this.minX + (ix + 0.5) * cell, ccz = this.minZ + (iz + 0.5) * cell;
+            if (track.nearestCoarse(ccx, ccz).dist > track.halfW + 34) continue;
+            // 每 20m 格 5~10 棵（减半），fbm 让相邻格密度相关（疏密成片）
+            const d = fbm(ix * 0.55 + this.seedOff, iz * 0.55 + this.seedOff * 2.3, 3);
+            const n = 5 + Math.round(clamp(d, 0, 1) * 5);
+            let placed = 0, tries = 0;
+            while (placed < n && tries < n * 12) {
+              tries++;
+              const x = this.minX + (ix + rand()) * cell;
+              const z = this.minZ + (iz + rand()) * cell;
+              const near = track.nearestCoarse(x, z);
+              // 只留赛道旁 8~30m 带内
+              if (near.dist < track.halfW + 8 || near.dist > track.halfW + 30) continue;
+              const y = groundHeight(near, x, z, world.level.seed);
+              trees.push({ px: x, py: y, pz: z, yRot: rand() * TAU, scl: 0.62 + rand() * 0.9 });
+              placed++;
+            }
+          }
+        }
+        if (trees.length === 0) continue;
+        // 每棵 4~10 个冠团，锚定到枝梢（tips）→ 外包络分布：外围密、中心透空
+        const ti = (rand() * this.trunkTmpl.length) | 0;
+        const tipsAll = this.trunkTips[ti];
+        const crowns = [];
+        for (const t of trees) {
+          // 剔主干顶枝梢（中心透空），枝梢自带展开的外包络形态
+          const anchors = tipsAll.filter(tp => Math.hypot(tp.x, tp.z) > 0.4);
+          if (anchors.length === 0) anchors.push(tipsAll[tipsAll.length - 1]);
+          const k = Math.min(anchors.length, 4 + (rand() * 7 | 0));
+          const used = new Set();
+          for (let j = 0; j < k; j++) {
+            let pick = (rand() * anchors.length) | 0, guard = 0;
+            while (used.has(pick) && guard++ < 8) pick = (rand() * anchors.length) | 0;
+            used.add(pick);
+            const tp = anchors[pick];
+            const ca = Math.cos(t.yRot), sa = Math.sin(t.yRot);
+            const rx = tp.x * ca + tp.z * sa;
+            const rz = -tp.x * sa + tp.z * ca;
+            const cs = t.scl * (0.95 + rand() * 1.0);   // 叶簇随机缩放（随树高）
+            crowns.push({
+              px: t.px + rx * t.scl,
+              py: t.py + tp.y * t.scl * (1.02 + rand() * 0.1),
+              pz: t.pz + rz * t.scl,
+              yRot: rand() * TAU,
+              sx: cs * (0.85 + rand() * 0.3), sy: cs * (0.8 + rand() * 0.35), sz: cs * (0.85 + rand() * 0.3),
+            });
+          }
+        }
+        const trunk = new THREE.InstancedMesh(this.trunkTmpl[ti], this.trunkMat, trees.length);
+        const canopy = new THREE.InstancedMesh(this.canopyTmpl[(rand() * this.canopyTmpl.length) | 0], this.canopyMat, crowns.length);
+        trunk.frustumCulled = false; canopy.frustumCulled = false;
+        for (let i = 0; i < trees.length; i++) {
+          const t = trees[i];
+          pv.set(t.px, t.py, t.pz);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yRot);
+          sc.set(t.scl, t.scl * (0.9 + rand() * 0.4), t.scl);
+          m4.compose(pv, q, sc);
+          trunk.setMatrixAt(i, m4);
+        }
+        for (let i = 0; i < crowns.length; i++) {
+          const c = crowns[i];
+          pv.set(c.px, c.py, c.pz);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yRot);
+          sc.set(c.sx, c.sy, c.sz);
+          m4.compose(pv, q, sc);
+          canopy.setMatrixAt(i, m4);
+        }
+        trunk.instanceMatrix.needsUpdate = true; canopy.instanceMatrix.needsUpdate = true;
+        this.chunks.push({
+          trunk, canopy,
+          center: new THREE.Vector3(this.minX + gx * gc * cell + gc * cell / 2, 0, this.minZ + gz * gc * cell + gc * cell / 2),
+          r: gc * cell * 0.78, visible: true,
+        });
+        world.scene.add(trunk, canopy);
+      }
+    }
+  }
+  updateLOD(playerPos, camera) {
+    camera.updateMatrixWorld();
+    this._projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._projView);
+    const R = TREE_LOD_RADIUS * TREE_LOD_RADIUS;
+    const px = playerPos.x, pz = playerPos.z;
+    for (const c of this.chunks) {
+      const dx = c.center.x - px, dz = c.center.z - pz;
+      const vis = dx * dx + dz * dz < R && this._frustum.intersectsSphere(this._sphere.set(c.center, c.r));
+      if (vis !== c.visible) { c.visible = vis; c.trunk.visible = vis; c.canopy.visible = vis; }
+    }
+  }
+  dispose() { this.chunks = []; }
 }
 
 function makeLamp(theme) {
   // 返回已按灯柱原位平移的几何体与共享材质，供 InstancedMesh 填充：几十个灯柱只占 3 个 draw call
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.5, metalness: 0.8 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: theme.night ? 0xffd9a0 : 0x554433, emissiveIntensity: theme.night ? 1.6 : 0.3 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: theme.night ? 0xffd9a0 : 0x554433, emissiveIntensity: theme.night ? 0.9 : 0.3 });
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 7.2, 8); poleGeo.translate(0, 3.6, 0);
   const armGeo = new THREE.BoxGeometry(1.9, 0.14, 0.14); armGeo.translate(-0.95, 7.1, 0);
   const headGeo = new THREE.BoxGeometry(0.7, 0.16, 0.34); headGeo.translate(-1.75, 7.02, 0);
@@ -3058,7 +3717,7 @@ class World {
     // 不设 scene.environment——HDR 的 IBL 会把路面/地形整场照亮过曝（真机反馈），路面照明回归纯灯光
     this.envMap = (typeof HDRIEnv !== 'undefined' && HDRIEnv.get()) || makeStudioEnv();
 
-    this.scene.fog = new THREE.FogExp2(th.fog, th.fogD);
+    this.scene.fog = new THREE.Fog(th.fog, 200, 750);   // 线性雾：200m 内实体无雾，200m 外才开始大气透视
     this.scene.background = new THREE.Color(th.fog);
 
     const sky = makeSky(th);
@@ -3070,8 +3729,11 @@ class World {
     this.scene.add(hemi);
     const sun = new THREE.DirectionalLight(th.sun[0], th.sun[1]);
     sun.position.set(th.sunPos[0] * 180, th.sunPos[1] * 180 + 60, th.sunPos[2] * 180);
+    // 改动2：平行光软阴影——高画质 2048 贴图 + radius 加宽采样，中低画质 1024
+    const hiShadow = typeof QUALITY !== 'undefined' && QUALITY >= 2;
     sun.castShadow = renderer.shadowMap.enabled;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(hiShadow ? 2048 : 1024, hiShadow ? 2048 : 1024);
+    sun.shadow.radius = hiShadow ? 3.0 : 1.5;
     const sc = sun.shadow.camera;
     sc.left = -60; sc.right = 60; sc.top = 60; sc.bottom = -60; sc.near = 1; sc.far = 400;
     sun.shadow.bias = -0.0008;
@@ -3084,12 +3746,18 @@ class World {
     this.road = buildRoad(this.track);
     this.scene.add(this.road);
 
+    // 平面反射（改动2）：跟随玩家的半透明镜面，只在高画质生效
+    this.reflector = makeRoadReflector(this.track.halfW + 9, 46, 512);
+    this.reflector.position.set(0, 0, 0);
+    this.scene.add(this.reflector);
+
     const bcol = th.night ? 0x2a2f3a : 0xb8bcc4;
     this.scene.add(buildBarrier(this.track, 1, bcol));
     this.scene.add(buildBarrier(this.track, -1, bcol));
 
     // 环境物件
     const rand = mulberry32(level.seed * 31 + 5);
+    this.trees = new TreeSystem(this, rand);
     this._buildScenery(rand);
     this._buildBuildings(rand);
     this._buildMountains(rand);
@@ -3097,33 +3765,6 @@ class World {
 
   _buildScenery(rand) {
     const th = this.theme, track = this.track;
-    // 树：按赛道长度加密，超长图不至于光秃秃
-    const lenScale = clamp(track.length / 1100, 1, 3.2);
-    const treeCount = Math.round((th.night ? 260 : 340) * lenScale);
-    const { trunk, leaf } = makeTreeMesh(th, rand, treeCount);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pv = new THREE.Vector3();
-    let placed = 0;
-    for (let i = 0; i < treeCount * 3 && placed < treeCount; i++) {
-      const s = track.samples[(rand() * track.samples.length) | 0];
-      const side = rand() < 0.5 ? 1 : -1;
-      const off = track.halfW + 6 + rand() * 55;
-      const x = s.p.x + s.n.x * off * side + (rand() - 0.5) * 8;
-      const z = s.p.z + s.n.z * off * side + (rand() - 0.5) * 8;
-      const near = track.nearestCoarse(x, z);
-      if (near.dist < track.halfW + 7) continue;
-      const y = this._groundY(near, x, z);
-      const scl = 0.7 + rand() * 0.8;
-      pv.set(x, y, z);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * TAU);
-      sc.set(scl, scl * (0.85 + rand() * 0.5), scl);
-      m4.compose(pv, q, sc);
-      trunk.setMatrixAt(placed, m4);
-      leaf.setMatrixAt(placed, m4);
-      placed++;
-    }
-    trunk.count = leaf.count = placed;
-    trunk.instanceMatrix.needsUpdate = true; leaf.instanceMatrix.needsUpdate = true;
-    this.scene.add(trunk, leaf);
 
     // 路灯：长赛道拉大间距，避免几百个灯柱拖垮帧率
     const lampSpacing = clamp(track.length / 26, 46, 140);
@@ -3139,12 +3780,14 @@ class World {
     if (th.night) {
       const gg = new THREE.PlaneGeometry(1, 1);
       const gm = new THREE.MeshBasicMaterial({
-        map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.55,
+        map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.75,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
       });
       glowInst = new THREE.InstancedMesh(gg, gm, lampCount);
       glowInst.frustumCulled = false;
     }
+    // 灯头位置收集（实时光源池用）
+    this.lampPts = [];
     let lampPlaced = 0, glowPlaced = 0;
     for (let i = 0; i < lampCount; i++) {
       const s = track.samples[Math.floor(i / lampCount * track.samples.length)];
@@ -3157,10 +3800,13 @@ class World {
       armInst.setMatrixAt(lampPlaced, lm4);
       headInst.setMatrixAt(lampPlaced, lm4);
       if (glowInst) {
-        lpv.y += 7.0;
-        lm4.compose(lpv, lq, lsc.set(6, 6, 1));
+        lpv.y += 6.9;
+        this.lampPts.push({ x: lpv.x, y: lpv.y, z: lpv.z });
+        lm4.compose(lpv, lq, lsc.set(1.15, 1.15, 1));   // 灯头小光斑（假光斑，替代 6m 大光球）
         glowInst.setMatrixAt(glowPlaced++, lm4);
         lsc.set(1, 1, 1);
+      } else {
+        this.lampPts.push({ x: lpv.x, y: lpv.y + 7.0, z: lpv.z });
       }
       lampPlaced++;
     }
@@ -3175,13 +3821,46 @@ class World {
       this.scene.add(glowInst);
       this._lampGlow = glowInst;
     }
+    // 实时光源池：限制数量（近处灯向下照路面和树，远处靠自发光 + 假光斑）
+    const poolN = (typeof QUALITY !== 'undefined' && QUALITY >= 2) ? 6 : 4;
+    this.lampPool = [];
+    for (let i = 0; i < poolN; i++) {
+      const pl = new THREE.PointLight(0xffd9a0, 0, 22, 1.8);
+      pl.position.set(0, -200, 0);
+      this.scene.add(pl);
+      this.lampPool.push(pl);
+    }
+  }
+
+  // 路灯光源每帧更新：点亮离玩家最近的 poolN 盏（暖色、有限 range、衰减），其余关闭
+  updateLamps(px, pz) {
+    const pool = this.lampPool, pts = this.lampPts;
+    if (!pool || !pts || !pts.length) return;
+    const n = pool.length;
+    const on = this.theme.night ? 1.5 : (this.theme === THEMES.dawn ? 0.5 : 0);
+    for (let i = 0; i < n; i++) pool[i].intensity = 0;
+    if (on === 0) return;
+    const sel = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const d = (p.x - px) * (p.x - px) + (p.z - pz) * (p.z - pz);
+      if (sel.length < n) {
+        sel.push({ i, d });
+        sel.sort((a, b) => a.d - b.d);
+      } else if (d < sel[n - 1].d) {
+        sel[n - 1] = { i, d };
+        sel.sort((a, b) => a.d - b.d);
+      }
+    }
+    for (let k = 0; k < sel.length; k++) {
+      const p = pts[sel[k].i];
+      pool[k].position.set(p.x, p.y, p.z);
+      pool[k].intensity = on;
+    }
   }
 
   _groundY(near, x, z) {
-    const d = near.dist, ty = near.sm.p.y;
-    const w = Math.exp(-(d * d) / (2 * 42 * 42));
-    const noise = Math.sin(x * 0.021) * Math.cos(z * 0.017) * 3.2 + Math.sin(x * 0.007 + z * 0.011) * 5.5;
-    return ty * w + noise * (1 - w) - (1 - w) * 1.2;
+    return groundHeight(near, x, z, this.track.level.seed);
   }
 
   _buildBuildings(rand) {
@@ -3262,7 +3941,10 @@ class World {
 
   dispose() {
     this.dead = true;
-    const keep = new Set([TEX.road, TEX.glow, TEX.shadow, TEX.building]);
+    const keep = new Set([TEX.road, TEX.glow, TEX.shadow, TEX.building,
+      TEX.ground.map, TEX.ground.normal, TEX.ground.rough,
+      TEX.barrier.map, TEX.barrier.normal, TEX.barrier.rough, TEX.barrier.ao,
+      TEX.barkMap, TEX.barkNormal]);
     this.scene.traverse(o => {
       if (o.geometry) o.geometry.dispose();
       if (o.material) {
@@ -3276,6 +3958,7 @@ class World {
         });
       }
     });
+    if (this.reflector && this.reflector.userData.rt) this.reflector.userData.rt.dispose();
     this.scene.clear();
   }
 }
@@ -3481,10 +4164,10 @@ function glbMaterial(j, name, carDef, envMap, opts) {
   const night = opts && opts.night;
   let m;
   switch (name) {
-    case 'paint': m = new THREE.MeshPhysicalMaterial({
+    case 'paint': m = patchPaintMaterial(new THREE.MeshPhysicalMaterial({
       color: carDef.color, metalness: 0.72, roughness: 0.24, envMap, envMapIntensity: 1.1,
       clearcoat: 0.8, clearcoatRoughness: 0.15,
-    }); break;
+    })); break;
     case 'glass': m = new THREE.MeshPhysicalMaterial({
       color: 0x0b0f16,
       metalness: glassGlass ? 0.0 : 0.95,
@@ -3787,16 +4470,44 @@ function buildCarMesh(carDef, envMap, opts) {
   return buildCarMeshProcedural(carDef, envMap, opts);
 }
 
+/* 车漆共享 patch（改动2：次表面反射 + 菲涅耳轮廓光）
+   清漆层下的散射光让车漆更润、背光边缘泛光；N·V 驱动，无运行时 uniform 更新 */
+const PAINT_PATCH_UNIFORMS = {
+  uRimColor: { value: new THREE.Color(0.90, 0.95, 1.0) },
+  uRimPow: { value: 3.0 },
+  uRim: { value: 0.5 },
+  uSss: { value: 0.16 },
+};
+const PAINT_PATCH_CHUNK = `
+  vec3 arV = normalize(vViewPosition);
+  float arNdotV = clamp(dot(normal, arV), 0.0, 1.0);
+  float arRim = pow(1.0 - arNdotV, uRimPow);
+  outgoingLight += uRimColor * arRim * uRim;
+  outgoingLight += diffuseColor.rgb * arRim * uSss;
+`;
+function patchPaintMaterial(mat) {
+  if (mat.__arPatched) return mat;
+  mat.__arPatched = true;
+  mat.onBeforeCompile = (shader) => {
+    for (const k in PAINT_PATCH_UNIFORMS) shader.uniforms[k] = PAINT_PATCH_UNIFORMS[k];
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      PAINT_PATCH_CHUNK + '\n#include <opaque_fragment>'
+    );
+  };
+  return mat;
+}
+
 function buildCarMeshProcedural(carDef, envMap, opts) {
   opts = opts || {};
   const cfg = BODY_CFG[carDef.body] || BODY_CFG[CAR_FALLBACK_BODY] || BODY_CFG.coupe;
   const g = new THREE.Group();
   const L = cfg.len, W = cfg.wid, hl = L / 2;
 
-  const bodyMat = new THREE.MeshPhysicalMaterial({
+  const bodyMat = patchPaintMaterial(new THREE.MeshPhysicalMaterial({
     color: carDef.color, metalness: 0.72, roughness: 0.24, envMap, envMapIntensity: 1.1,
     clearcoat: 0.8, clearcoatRoughness: 0.15,
-  });
+  }));
   // 玻璃：高档画质开 transmission 透射，中低档回退金属感，避免低配设备开销过大
   const glassGlass = typeof QUALITY !== 'undefined' && QUALITY >= 2;
   const glassMat = new THREE.MeshPhysicalMaterial({
@@ -4296,8 +5007,9 @@ const NitroFX = {
     this.points.frustumCulled = false;
     this.points.renderOrder = 3;
     world.scene.add(this.points);
-    // 动态光：挂车体尾部，颜色/强度随氮气与小喷切换
-    this.light = new THREE.PointLight(0x66d4ff, 0, 14, 1.6);
+    // 动态光：挂车体尾部，颜色/强度随氮气与小喷切换；
+    // 距离只 1 米：氮气光只照排气口下方地面，不照护栏/周围（用户要求）
+    this.light = new THREE.PointLight(0x66d4ff, 0, 1, 1.6);
     this.light.color.multiplyScalar(2.2);
     this.light.visible = false;
     world.scene.add(this.light);
@@ -4437,6 +5149,185 @@ const NitroFX = {
       this.points = null;
     }
     if (this.light) { scene.remove(this.light); this.light = null; }
+    this.pool = []; this.pos = this.col = this.siz = this.life = this.vx = this.vy = this.vz = this.max = null;
+    this.world = null;
+  },
+};
+
+/* ---------------- 剐蹭/撞击火花（护栏摩擦火花） ---------------- */
+const SparkFX = {
+  world: null, points: null, mat: null,
+  pool: [], cursor: 0, N: 120,
+  pos: null, col: null, siz: null, life: null, max: null,
+  vx: null, vy: null, vz: null, br: null, bg: null, bb: null,
+  acc: 0,
+
+  init(world) {
+    this.dispose();
+    this.world = world;
+    if (!TEX.spark) {
+      TEX.spark = canvasTex(32, 32, (g, W, H) => {
+        const grd = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2);
+        grd.addColorStop(0, 'rgba(255,255,255,1)');
+        grd.addColorStop(0.4, 'rgba(255,255,255,0.55)');
+        grd.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grd; g.fillRect(0, 0, W, H);
+      });
+    }
+    this.pos = new Float32Array(this.N * 3);
+    this.col = new Float32Array(this.N * 3);
+    this.br = new Float32Array(this.N);
+    this.bg = new Float32Array(this.N);
+    this.bb = new Float32Array(this.N);
+    this.siz = new Float32Array(this.N);
+    this.life = new Float32Array(this.N);
+    this.max = new Float32Array(this.N);
+    this.vx = new Float32Array(this.N);
+    this.vy = new Float32Array(this.N);
+    this.vz = new Float32Array(this.N);
+    this.pool = [];
+    for (let i = 0; i < this.N; i++) this.pool.push({ on: false });
+    this.cursor = 0;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(this.siz, 1));
+    geo.setDrawRange(0, 0);
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: TEX.spark } },
+      vertexShader: `attribute float aSize;
+        varying vec3 vC;
+        void main(){
+          vC = color;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * (300.0 / max(1.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `uniform sampler2D uMap;
+        varying vec3 vC;
+        void main(){
+          vec4 t = texture2D(uMap, gl_PointCoord);
+          gl_FragColor = vec4(vC * t.a, t.a);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, vertexColors: true,
+    });
+    this.points = new THREE.Points(geo, this.mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 4;
+    world.scene.add(this.points);
+    this.acc = 0;
+  },
+
+  _spawn() {
+    for (let i = 0; i < this.N; i++) {
+      const k = (this.cursor + i) % this.N;
+      if (!this.pool[k].on) { this.cursor = (k + 1) % this.N; return k; }
+    }
+    return -1;
+  },
+
+  _emit(px, py, pz, vx, vy, vz, base, siz, life) {
+    const k = this._spawn();
+    if (k < 0) return;
+    const i3 = k * 3;
+    this.pos[i3] = px; this.pos[i3 + 1] = py; this.pos[i3 + 2] = pz;
+    this.vx[k] = vx; this.vy[k] = vy; this.vz[k] = vz;
+    this.br[k] = base[0]; this.bg[k] = base[1]; this.bb[k] = base[2];
+    this.siz[k] = siz;
+    this.max[k] = life;
+    this.life[k] = 0;
+    this.col[i3] = this.col[i3 + 1] = this.col[i3 + 2] = 0;
+    this.pool[k].on = true;
+  },
+
+  /** 剐蹭：车压到护栏上每帧在接触侧喷火星，速率随车速 */
+  scrape(car, near, sgn, dt) {
+    if (!this.world || !this.points) return;
+    const cfg = car.mesh.userData.cfg;
+    const sp = Math.hypot(car.vel.x, car.vel.z);
+    if (sp < 7) return;
+    this.acc += dt * (24 + Math.min(50, sp * 1.6));
+    while (this.acc >= 1) {
+      this.acc -= 1;
+      const off = cfg.wid * 0.5 + 0.12;
+      const nx = car.pos.x + near.sm.n.x * off * sgn;
+      const nz = car.pos.z + near.sm.n.z * off * sgn;
+      this._emit(
+        nx + (Math.random() - 0.5) * 0.3, car.pos.y + cfg.low + 0.08 + Math.random() * 0.25, nz + (Math.random() - 0.5) * 0.3,
+        -near.sm.t.x * (2.5 + Math.random() * 4.5) + (Math.random() - 0.5) * 2.5,
+        1.2 + Math.random() * 3.2,
+        -near.sm.t.z * (2.5 + Math.random() * 4.5) + (Math.random() - 0.5) * 2.5,
+        [1.0, 0.72 + Math.random() * 0.2, 0.32],
+        0.22 + Math.random() * 0.3,
+        0.14 + Math.random() * 0.26
+      );
+    }
+  },
+
+  /** 撞击：法向速度大时爆一团 */
+  burst(car, power) {
+    if (!this.world || !this.points || !car) return;
+    const cfg = car.mesh.userData.cfg;
+    const n = Math.min(26, 8 + Math.round(power * 2));
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 3 + Math.random() * 6;
+      this._emit(
+        car.pos.x + Math.cos(a) * cfg.wid * 0.5, car.pos.y + cfg.low + 0.1 + Math.random() * 0.3, car.pos.z + Math.sin(a) * cfg.wid * 0.5,
+        Math.cos(a) * sp, 2 + Math.random() * 3.5, Math.sin(a) * sp,
+        [1.0, 0.6 + Math.random() * 0.3, 0.25],
+        0.3 + Math.random() * 0.35,
+        0.18 + Math.random() * 0.32
+      );
+    }
+  },
+
+  update(dt) {
+    if (!this.world || !this.points) return;
+    let dirty = false;
+    for (let i = 0; i < this.N; i++) {
+      const p = this.pool[i];
+      const i3 = i * 3;
+      if (!p.on) continue;
+      dirty = true;
+      this.life[i] += dt;
+      if (this.life[i] >= this.max[i]) {
+        p.on = false;
+        this.col[i3] = this.col[i3 + 1] = this.col[i3 + 2] = 0;
+        this.siz[i] = 0;
+        continue;
+      }
+      this.pos[i3] += this.vx[i] * dt;
+      this.pos[i3 + 1] += this.vy[i] * dt;
+      this.pos[i3 + 2] += this.vz[i] * dt;
+      this.vy[i] -= 9.5 * dt;
+      this.vx[i] *= 1 - dt * 2.2;
+      this.vz[i] *= 1 - dt * 2.2;
+      const lr = 1 - this.life[i] / this.max[i];
+      const dim = 0.35 + lr * 0.65;
+      this.col[i3] = this.br[i] * dim;
+      this.col[i3 + 1] = this.bg[i] * dim;
+      this.col[i3 + 2] = this.bb[i] * dim;
+      this.siz[i] *= 1 - dt * 2.5;
+    }
+    if (dirty) {
+      const g = this.points.geometry;
+      g.setDrawRange(0, this.N);
+      g.attributes.position.needsUpdate = true;
+      g.attributes.color.needsUpdate = true;
+      g.attributes.aSize.needsUpdate = true;
+    }
+  },
+
+  dispose() {
+    if (!this.world) return;
+    const scene = this.world.scene;
+    if (this.points) {
+      scene.remove(this.points);
+      this.points.geometry.dispose();
+      this.points.material.dispose();
+      this.points = null;
+    }
     this.pool = []; this.pos = this.col = this.siz = this.life = this.vx = this.vy = this.vz = this.max = null;
     this.world = null;
   },
@@ -4645,6 +5536,10 @@ function updatePlayer(car, dt, input) {
       if (Math.abs(vn) > 3 && typeof onImpact === 'function') onImpact(Math.abs(vn));
     }
     car.lateral = Math.sign(after.lateral) * limit;
+    // 剐蹭火花：接触护栏且有滑行速度时，在接触侧喷火星（car.js SparkFX）
+    if (Math.abs(vLong) > 7 && typeof SparkFX !== 'undefined' && SparkFX.scrape) {
+      SparkFX.scrape(car, after, sgn, dt);
+    }
   }
 
   // 贴地
