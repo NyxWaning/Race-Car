@@ -1607,17 +1607,17 @@ function ordinal(n) {
 
 /* ---------------- 赛事（原 01_core.js） ---------------- */
 const LEVELS = [
-  { id: 'l1', name: '黄昏环道',  sub: '滨海工业区', theme: 'sunset',  laps: 2, rivals: 3, diff: 0.88, seed: 11,
+  { id: 'l1', name: '黄昏环道',  sub: '滨海工业区', theme: 'sunset',  laps: 1, rivals: 3, diff: 0.88, seed: 11,
     rx: 172, rz: 126, wob: 0.14, hill: 2.0, width: 16, reward: 3200, unlock: null },
-  { id: 'l2', name: '山道夜行',  sub: '盘山公路',   theme: 'night',   laps: 2, rivals: 4, diff: 0.93, seed: 27,
+  { id: 'l2', name: '山道夜行',  sub: '盘山公路',   theme: 'night',   laps: 1, rivals: 4, diff: 0.93, seed: 27,
     rx: 158, rz: 150, wob: 0.26, hill: 4.5, width: 14, reward: 5200, unlock: 'l1' },
-  { id: 'l3', name: '海岸高速',  sub: '跨海大桥',   theme: 'coast',   laps: 2, rivals: 4, diff: 0.99, seed: 43,
+  { id: 'l3', name: '海岸高速',  sub: '跨海大桥',   theme: 'coast',   laps: 1, rivals: 4, diff: 0.99, seed: 43,
     rx: 220, rz: 120, wob: 0.10, hill: 1.4, width: 18, reward: 7600, unlock: 'l2' },
-  { id: 'l4', name: '霓虹都市',  sub: '午夜街区',   theme: 'city',    laps: 3, rivals: 5, diff: 1.04, seed: 61,
+  { id: 'l4', name: '霓虹都市',  sub: '午夜街区',   theme: 'city',    laps: 2, rivals: 5, diff: 1.04, seed: 61,
     rx: 150, rz: 142, wob: 0.30, hill: 2.8, width: 15, reward: 11000, unlock: 'l3' },
-  { id: 'l5', name: '峡谷飞沙',  sub: '干涸河床',   theme: 'desert',  laps: 2, rivals: 5, diff: 1.10, seed: 79,
+  { id: 'l5', name: '峡谷飞沙',  sub: '干涸河床',   theme: 'desert',  laps: 1, rivals: 5, diff: 1.10, seed: 79,
     rx: 210, rz: 160, wob: 0.22, hill: 6.0, width: 15, reward: 15500, unlock: 'l4' },
-  { id: 'l6', name: '终局对决',  sub: '云端山路',   theme: 'dawn',    laps: 3, rivals: 5, diff: 1.17, seed: 97,
+  { id: 'l6', name: '终局对决',  sub: '云端山路',   theme: 'dawn',    laps: 2, rivals: 5, diff: 1.17, seed: 97,
     rx: 190, rz: 175, wob: 0.28, hill: 7.5, width: 14, reward: 24000, unlock: 'l5' },
   { id: 'l7', name: '环城高速',  sub: '高架霓虹 · 最强对手', theme: 'hwy', laps: 1, rivals: 9, diff: 1.30, seed: 413,
     rx: 2600, rz: 2150, wob: 0.08, hill: 0.8, width: 22, pts: 16, harm: [3, 5, 7], reward: 60000, unlock: 'l6' },
@@ -2465,8 +2465,9 @@ const Game = {
     // 全程领先追踪：起跑 10 秒后才开始判；10 秒后任意时刻掉出第一，本局即不算全程领先
     if (this.lanMode && this.state === 'running' && this.time > 10 && this.pos > 1) this.leadClean = false;
 
-    // 完赛：娱乐赛发车点在起跑线后一点点，第一次越线只是开始计圈，所以要多越一次线
-    if (p.lap >= this.level.laps + (this.funMode ? 1 : 0)) this.finish();
+    // 完赛：所有模式（娱乐/赛事/联机）发车点都在起跑线后一点点，第一次越线只是开始计圈，
+    // 所以都要多越一次线才算完——统一 +1（此前只给娱乐补偿，赛事/联机少一圈）
+    if (p.lap >= this.level.laps + 1) this.finish();
 
     // 相机
     const speed01 = clamp(p.speedKmh / this.player.perf.topSpeed, 0, 1);
