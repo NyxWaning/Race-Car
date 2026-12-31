@@ -788,7 +788,7 @@ html.mode-mobile .mob-mini:active{background:rgba(255,255,255,.22)}
   <div id="screen-fun" class="screen hidden">
     <button class="backbtn" data-go="home">返回</button>
     <div class="panel-head">
-      <div><h2>娱乐</h2><div class="desc">十张地图自由计时 · 不计货币 · 每天 00:00 清空圈速记录</div></div>
+      <div><h2>娱乐</h2><div class="desc">十二张地图自由计时 · 不计货币 · 每天 00:00 清空圈速记录</div></div>
     </div>
     <div class="pane-body"><div class="level-grid" id="fun-grid"></div></div>
   </div>
@@ -1619,6 +1619,10 @@ const LEVELS = [
     rx: 210, rz: 160, wob: 0.22, hill: 6.0, width: 15, reward: 15500, unlock: 'l4' },
   { id: 'l6', name: '终局对决',  sub: '云端山路',   theme: 'dawn',    laps: 3, rivals: 5, diff: 1.17, seed: 97,
     rx: 190, rz: 175, wob: 0.28, hill: 7.5, width: 14, reward: 24000, unlock: 'l5' },
+  { id: 'l7', name: '环城高速',  sub: '高架霓虹 · 最强对手', theme: 'hwy', laps: 1, rivals: 9, diff: 1.30, seed: 413,
+    rx: 2600, rz: 2150, wob: 0.08, hill: 0.8, width: 22, pts: 16, harm: [3, 5, 7], reward: 60000, unlock: 'l6' },
+  { id: 'l8', name: '郊区大道',  sub: '黄昏郊野 · 最强对手', theme: 'suburb', laps: 2, rivals: 3, diff: 1.25, seed: 421,
+    rx: 880, rz: 700, wob: 0.05, hill: 1.2, width: 18, pts: 14, harm: [3, 5, 7], reward: 42000, unlock: 'l6' },
 ];
 const LEVEL_BY_ID = {};
 LEVELS.forEach(l => { LEVEL_BY_ID[l.id] = l; });
@@ -2482,6 +2486,8 @@ const Game = {
     // 环境懒渲染：树/路灯/建筑统一视锥+距离剔除，看得到才渲染，看不到的不渲染
     if (w.updateEnvLOD) w.updateEnvLOD(p.pos, CameraRig.camera.getWorldDirection(this._camDirTmp || (this._camDirTmp = new THREE.Vector3())), CameraRig.camera, 'race');
     if (w.updateLamps) w.updateLamps(p.pos.x, p.pos.z);
+    // 环城高速动态建筑池：每帧按玩家位置布局（前方密集、离开范围补前方）
+    if (w.updateBuildings) w.updateBuildings(p.pos.x, p.pos.z);
     // 平面反射板跟随（改动2）
     if (w.reflector) {
       const sp = w.track.sampleAt(p.trackHint);
@@ -2663,6 +2669,13 @@ const FUN_MAPS = [
   { id: 'fun-hill', name: '山脚短途', sub: '丘陵 · 起伏不歇', theme: 'desert', tag: '短图', km: 1.8,
     laps: 3, rivals: 0, diff: 1, seed: 347, rx: 195, rz: 210, wob: 0.30, hill: 9, width: 13,
     pts: 18, harm: [4, 7, 10], reward: 0 },
+
+  { id: 'fun-hwy', name: '环城高速', sub: '高架 · 霓虹环城', theme: 'hwy', tag: '超长', km: 15.0,
+    laps: 1, rivals: 0, diff: 1, seed: 401, rx: 2600, rz: 2150, wob: 0.08, hill: 0.8, width: 22,
+    pts: 16, harm: [3, 5, 7], reward: 0 },
+  { id: 'fun-suburb', name: '郊区大道', sub: '郊野 · 黄昏长直', theme: 'suburb', tag: '超长', km: 10.0,
+    laps: 2, rivals: 0, diff: 1, seed: 409, rx: 880, rz: 700, wob: 0.05, hill: 1.2, width: 18,
+    pts: 14, harm: [3, 5, 7], reward: 0 },
 ];
 FUN_MAPS.forEach(m => { LEVEL_BY_ID[m.id] = m; });
 const FUN_MAP_BY_ID = {};
@@ -2851,6 +2864,10 @@ const THEMES = {
     sun: [0xfff0cd, 2.2], amb: [0xd8c8a8, 0.6], sunPos: [0.35, 0.75, 0.1], night: false, accent: '#ffb84d' },
   dawn:   { sky: [0x1b1838, 0xffa9b8], fog: 0xd79aa8, fogD: 0.0016, grass: 0x4a5240, road: 0x2a2b30,
     sun: [0xffc8b0, 1.7], amb: [0x8f8fc0, 0.58], sunPos: [-0.2, 0.3, -0.9], night: false, accent: '#ff7b9c' },
+  hwy:    { sky: [0x05060f, 0x1c2440], fog: 0x0d1220, fogD: 0.0011, grass: 0x151a24, road: 0x23262c,
+    sun: [0x8fa6ff, 0.5], amb: [0x2c3a66, 0.6], sunPos: [0.3, 0.5, 0.4], night: true, accent: '#57e0ff' },
+  suburb: { sky: [0x1d2a4a, 0xff9a5a], fog: 0xd9a06a, fogD: 0.0012, grass: 0x6a7a3c, road: 0x2e3036,
+    sun: [0xffc898, 1.5], amb: [0x9aa4c0, 0.72], sunPos: [-0.15, 0.3, -0.85], night: false, accent: '#ff9a5a' },
 };
 
 /* ---------------- 程序化噪声（fbm 值噪声，改动2） ---------------- */
@@ -3157,6 +3174,53 @@ function makeBarrierMaps() {
   ao.encoding = THREE.LinearEncoding;
   return { map, normal, rough, ao };
 }
+/* 混凝土护栏（环城高速高架用）：浅灰混凝土颗粒 + 轻微斑驳/裂缝，无金属横筋铆钉 */
+function makeBarrierConcreteMap() {
+  const W = 256, H = 128;
+  const map = canvasTex(W, H, (g, w, h) => {
+    g.fillStyle = '#9b9d9f'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const v = fbm(x * 0.07, y * 0.07, 3);
+        const vv = 0.8 + v * 0.22;
+        g.fillStyle = `rgb(${(vv * 255) | 0},${(vv * 255) | 0},${(vv * 255) | 0})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+    // 混凝土接缝横线 + 浅裂缝
+    g.strokeStyle = 'rgba(70,72,75,0.5)'; g.lineWidth = 2;
+    for (let i = 1; i < 4; i++) {
+      g.beginPath(); g.moveTo(0, i * h / 4); g.lineTo(w, i * h / 4); g.stroke();
+    }
+    for (let i = 0; i < 5; i++) {
+      g.strokeStyle = 'rgba(60,62,65,0.4)'; g.lineWidth = 1;
+      g.beginPath();
+      let x = Math.random() * w, y = Math.random() * h;
+      g.moveTo(x, y);
+      for (let k = 0; k < 3; k++) { x += (Math.random() - 0.5) * 50; y += (Math.random() - 0.5) * 40; g.lineTo(x, y); }
+      g.stroke();
+    }
+  }, true);
+  const normal = makeNormalFromHeight(W, H, (x, y) => {
+    let hgt = fbm(x * 0.07, y * 0.07, 3) * 0.3;
+    const ry = (((y / H) * 4) % 1) - 0.5;
+    hgt += Math.exp(-ry * ry * 40) * 0.35;
+    return hgt;
+  }, 2.0);
+  const rough = canvasTex(W, H, (g, w, h) => {
+    g.fillStyle = '#999999'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const v = fbm(x * 0.07, y * 0.07, 3);
+        const vv = 0.72 + v * 0.2;
+        g.fillStyle = `rgb(${(vv * 255) | 0},${(vv * 255) | 0},${(vv * 255) | 0})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+  }, true);
+  rough.encoding = THREE.LinearEncoding;
+  return { map, normal, rough, ao: null };
+}
 
 function makeGroundTexture(base, spots) {
   return canvasTex(256, 256, (g, W, H) => {
@@ -3179,6 +3243,29 @@ function makeGlowTexture() {
   });
 }
 function makeBuildingTexture(theme) {
+  // 环城高速高楼：黑色楼体 + 落地玻璃窗幕墙。用同一纹理兼作 map 和 emissiveMap：
+  // 亮灯窗格发白（emissive 白光从里照出），普通窗格暗色不透光，楼体纯黑。
+  if (theme === THEMES.hwy) {
+    return canvasTex(128, 256, (g, W, H) => {
+      g.fillStyle = '#0a0b0d'; g.fillRect(0, 0, W, H);
+      const cols = 5, rows = 12;
+      const cw = W / cols, ch = H / rows;
+      // 窗框线（深色分隔，画在建筑四面形成落地窗幕墙）
+      g.strokeStyle = '#15181e'; g.lineWidth = 1;
+      for (let x = 0; x <= cols; x++) { g.beginPath(); g.moveTo(x * cw, 0); g.lineTo(x * cw, H); g.stroke(); }
+      for (let y = 0; y <= rows; y++) { g.beginPath(); g.moveTo(0, y * ch); g.lineTo(W, y * ch); g.stroke(); }
+      // 部分窗格亮灯（白光透明感），其余普通玻璃（不透光）
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const on = Math.random() < 0.34;
+          g.fillStyle = on
+            ? 'rgba(255,255,255,0.92)'                    // 亮灯落地窗：白光从里照出
+            : 'rgba(22,25,31,0.9)';                        // 普通玻璃：不透光不反射
+          g.fillRect(x * cw + 1.5, y * ch + 1.5, cw - 3, ch - 3);
+        }
+      }
+    }, true);
+  }
   return canvasTex(128, 256, (g, W, H) => {
     g.fillStyle = theme.night ? '#0b0d16' : '#2a2e3a';
     g.fillRect(0, 0, W, H);
@@ -3203,6 +3290,7 @@ TEX.roadRough = makeRoadRoughTexture();
 TEX.roadAO = makeRoadAOTexture();
 TEX.ground = makeGroundMaps();
 TEX.barrier = makeBarrierMaps();
+TEX.barrierConcrete = makeBarrierConcreteMap();
 TEX.barkMap = canvasTex(128, 256, (g, W, H) => {
   // 树皮：纵长 fbm 条纹 + 噪波凹凸，配法线贴图出沟壑
   for (let y = 0; y < H; y++) {
@@ -3332,12 +3420,15 @@ class Track {
     curve.arcLengthDivisions = 2000;
     this.length = curve.getLength();
     this.halfW = level.width / 2;
+    // 环城高速是高架：赛道整体抬升 5m，但 groundY/地形/楼房用原始高度（baseY）保持水平
+    this.liftY = level.theme === 'hwy' ? 10 : 0;
     this.total = Math.max(240, Math.round(this.length / 3));
     this.samples = [];
     const up = new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < this.total; i++) {
       const t = i / this.total;
       const p = curve.getPointAt(t);
+      p.baseY = p.y;
       const tan = curve.getTangentAt(t).normalize();
       const n = new THREE.Vector3(tan.z, 0, -tan.x).normalize();
       // 保证法线指向赛道右侧（与切线叉乘一致）
@@ -3345,9 +3436,14 @@ class Track {
       if (n.dot(cross) < 0) n.multiplyScalar(-1);
       this.samples.push({ p, t: tan, n, s: t * this.length });
     }
-    // 粗采样（地形用）：超长赛道按长度加密，保证地形贴合路面
+    // 高架抬升：采样点 p.y 整体 +liftY（路面/护栏/物理贴地跟抬），baseY 保持原始高度供地面/楼房
+    if (this.liftY > 0) {
+      for (const s of this.samples) s.p.y += this.liftY;
+    }
+    // 粗采样（地形/树/建筑最近点判定用）：间距目标 ~7m，随赛道长度加密，避免超长赛道 coarse 太疏
+    // 导致最近点判定失真（树被误判落进赛道带内）。普通赛道仍回落到 240 下限。
     this.coarse = [];
-    const NC = clamp(Math.round(this.length / 14), 240, 360);
+    const NC = clamp(Math.round(this.length / 7), 240, 2200);
     for (let i = 0; i < NC; i++) {
       this.coarse.push(this.samples[Math.floor(i / NC * this.total)]);
     }
@@ -3396,7 +3492,8 @@ class Track {
 
 /* ---------------- 地形 ---------------- */
 function groundHeight(near, x, z, seed) {
-  const d = near.dist, ty = near.sm.p.y;
+  // 用 baseY（原始高度）而非 p.y：环城高速赛道抬升 5m 但地面/楼房保持水平
+  const d = near.dist, ty = near.sm.p.baseY != null ? near.sm.p.baseY : near.sm.p.y;
   const w = Math.exp(-(d * d) / (2 * 42 * 42));
   // 改动2 程序化噪声：fbm 两层（大起伏 + 细节），比原来 sin/cos 伪噪声更自然
   const n = (fbm(x * 0.012 + seed * 3.7, z * 0.012 + seed * 1.3, 4) - 0.5) * 10.0 +
@@ -3429,8 +3526,10 @@ function buildTerrain(track, theme) {
     const d = near.dist;
     const h0 = groundHeight(near, x, z, seed);
     let h = h0;
-    if (d < track.halfW + 6) h = Math.min(h, near.sm.p.y - 0.45);
-    if (d < track.halfW + 1.2) h = near.sm.p.y - 0.9;
+    // 用 baseY（原始高度）贴合地面，高架下方保持水平供桥墩支撑
+    const bY = near.sm.p.baseY != null ? near.sm.p.baseY : near.sm.p.y;
+    if (d < track.halfW + 6) h = Math.min(h, bY - 0.45);
+    if (d < track.halfW + 1.2) h = bY - 0.9;
     pos.setY(i, h);
 
     const n1 = fbm(x * 0.012 + seed * 3.7, z * 0.012 + seed * 1.3, 3);
@@ -3515,15 +3614,25 @@ function buildBarrier(track, side, color) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  // 护栏贴图族：金属横筋/铆钉 + 法线/粗糙度 + 底部 AO；aoMap 需要第二套 UV
+  // 护栏贴图族：环城高速高架用混凝土护栏（浅灰混凝土+接缝），普通赛道用金属横筋/铆钉；aoMap 需要第二套 UV
   geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uv.slice()), 2));
-  const bm = TEX.barrier.map.clone(); bm.needsUpdate = true;
-  const ba = TEX.barrier.ao.clone(); ba.needsUpdate = true;
-  ba.wrapS = ba.wrapT = THREE.ClampToEdgeWrapping;
-  const mat = new THREE.MeshStandardMaterial({
-    color, map: bm, normalMap: TEX.barrier.normal, roughnessMap: TEX.barrier.rough, aoMap: ba,
-    roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide, normalScale: new THREE.Vector2(1.1, 1.1),
-  });
+  const isHwyBar = track.level.theme === 'hwy';
+  const bm = (isHwyBar ? TEX.barrierConcrete : TEX.barrier).map.clone(); bm.needsUpdate = true;
+  const bn = (isHwyBar ? TEX.barrierConcrete : TEX.barrier).normal;
+  const br = (isHwyBar ? TEX.barrierConcrete : TEX.barrier).rough;
+  const mat = isHwyBar
+    ? new THREE.MeshStandardMaterial({
+        color, map: bm, normalMap: bn, roughnessMap: br,
+        roughness: 0.92, metalness: 0.04, side: THREE.DoubleSide, normalScale: new THREE.Vector2(0.9, 0.9),
+      })
+    : (() => {
+        const ba = TEX.barrier.ao.clone(); ba.needsUpdate = true;
+        ba.wrapS = ba.wrapT = THREE.ClampToEdgeWrapping;
+        return new THREE.MeshStandardMaterial({
+          color, map: bm, normalMap: TEX.barrier.normal, roughnessMap: TEX.barrier.rough, aoMap: ba,
+          roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide, normalScale: new THREE.Vector2(1.1, 1.1),
+        });
+      })();
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = false; m.receiveShadow = true;
   return m;
@@ -3652,6 +3761,8 @@ class TreeSystem {
   constructor(world, rand) {
     this.world = world;
     const th = world.theme, track = world.track;
+    // 环城高速是高架霓虹都市：树只做稀疏点缀，不种成片树林（用户要求多建筑少树）
+    this.sparse = th === THEMES.hwy;
     const bbox = new THREE.Box3();
     track.samples.forEach(s => bbox.expandByPoint(s.p));
     const pad = 130;
@@ -3694,9 +3805,10 @@ class TreeSystem {
             const bandOut = this.q === 0 ? 20 : this.q === 1 ? 26 : 30;
             const ccx = this.minX + (ix + 0.5) * cell, ccz = this.minZ + (iz + 0.5) * cell;
             if (track.nearestCoarse(ccx, ccz).dist > track.halfW + bandOut) continue;
-            // 每 20m 格数量分档：低 2~4 / 中 4~7 / 高 5~7，fbm 让相邻格密度相关（疏密成片）
+            // 每 20m 格数量分档：低 2~4 / 中 4~7 / 高 5~7，fbm 让相邻格密度相关（疏密成片）；
+            // 环城高速 sparse：不种树（用户要求环城高速不要树木）
             const d = fbm(ix * 0.55 + this.seedOff, iz * 0.55 + this.seedOff * 2.3, 3);
-            const n = this.q === 0 ? 2 + Math.round(clamp(d, 0, 1) * 2) : this.q === 1 ? 4 + Math.round(clamp(d, 0, 1) * 3) : 5 + Math.round(clamp(d, 0, 1) * 2);
+            const n = this.sparse ? 0 : this.q === 0 ? 2 + Math.round(clamp(d, 0, 1) * 2) : this.q === 1 ? 4 + Math.round(clamp(d, 0, 1) * 3) : 5 + Math.round(clamp(d, 0, 1) * 2);
             let placed = 0, tries = 0;
             while (placed < n && tries < n * 12) {
               tries++;
@@ -3858,14 +3970,16 @@ class World {
     this._buildScenery(rand);
     this._buildBuildings(rand);
     this._buildMountains(rand);
+    this._buildTrackTheme(rand);
   }
 
   _buildScenery(rand) {
     const th = this.theme, track = this.track;
 
-    // 路灯：长赛道拉大间距，避免几百个灯柱拖垮帧率
-    const lampSpacing = clamp(track.length / 26, 46, 140);
-    const lampCount = Math.floor(track.length / lampSpacing);
+    // 路灯：环城高速高架路灯密集且对称（每 10m 两侧各一盏）；普通赛道长距拉稀避免几百个灯拖帧
+    const hwyLamp = th === THEMES.hwy;
+    const lampSpacing = hwyLamp ? 10 : clamp(track.length / 26, 46, 140);
+    const lampCount = hwyLamp ? Math.floor(track.length / 10) * 2 : Math.floor(track.length / lampSpacing);
     const lampQ = typeof QUALITY !== 'undefined' ? QUALITY : 2;
     this.lampQ = lampQ;
     const lampParts = makeLamp(th, lampQ);
@@ -3881,8 +3995,9 @@ class World {
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
       });
     }
-    // 路灯沿赛道分块：每块独立 InstancedMesh，加载期/游戏期可单独裁剪，看不到的块不渲染
-    const LCN = 6;
+    // 路灯沿赛道分块：每块独立 InstancedMesh，加载期/游戏期可单独裁剪，看不到的块不渲染。
+    // 块数随赛道长度增加，避免超长赛道 6 块太粗、块中心离玩家>rMax 被整块剔除路灯全看不见
+    const LCN = clamp(Math.round(track.length / 350), 6, 48);
     const per = Math.max(1, Math.ceil(lampCount / LCN));
     const lchunks = [];
     for (let i = 0; i < LCN; i++) {
@@ -4017,8 +4132,10 @@ class World {
 
   _buildBuildings(rand) {
     const th = this.theme;
-    const isCity = th === THEMES.city || th === THEMES.night || th === THEMES.dawn;
+    const isCity = th === THEMES.city || th === THEMES.night || th === THEMES.dawn || th === THEMES.hwy;
     if (!isCity || this.level.noBuild) return;
+    // 环城高速走动态建筑池（600 栋围绕玩家滑动，前方密集）；其它城市主题沿用静态分块
+    if (th === THEMES.hwy) return this._buildHwyBuildings(rand);
     // 旧楼体贴图在 dispose 时被 keep 集合跳过，不在这里释放就没人释放
     if (TEX.building) TEX.building.dispose();
     TEX.building = makeBuildingTexture(th);
@@ -4028,8 +4145,9 @@ class World {
       emissive: th.night ? 0x2a2010 : 0x000000, emissiveIntensity: th.night ? 0.6 : 0,
     });
     const count = Math.round(110 * clamp(this.track.length / 1100, 1, 2.2));
-    // 建筑沿赛道分块：每块独立 InstancedMesh，懒渲染时只渲染看得到的块，背后/远处的块不渲染
-    const BCN = 8;
+    // 建筑沿赛道分块：每块独立 InstancedMesh，懒渲染时只渲染看得到的块，背后/远处的块不渲染。
+    // 块数随赛道长度增加，保证每块弧段 ≤~260m——否则超长赛道（15km）8 块太粗，块中心离玩家>rMax 被整块剔除，建筑看不见
+    const BCN = clamp(Math.round(this.track.length / 260), 8, 72);
     const per = Math.max(1, Math.ceil(count / BCN));
     const bchunks = [];
     for (let i = 0; i < BCN; i++) {
@@ -4039,22 +4157,22 @@ class World {
       bchunks.push({ inst, n: 0, pos: [] });
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    const pv = new THREE.Vector3();
     const track = this.track;
     let n = 0;
     for (let i = 0; i < count * 3 && n < count; i++) {
-      const si = (rand() * track.samples.length) | 0;
-      const s = track.samples[si];
+      const s = track.samples[(rand() * track.samples.length) | 0];
       const side = rand() < 0.5 ? 1 : -1;
+      const hgt = 22 + rand() * 70;
+      const w = 12 + rand() * 16, d = 12 + rand() * 16;
       const off = track.halfW + 62 + rand() * 150;
       const x = s.p.x + s.n.x * off * side, z = s.p.z + s.n.z * off * side;
       const near = track.nearestCoarse(x, z);
       if (near.dist < track.halfW + 20) continue;
-      const hgt = 22 + rand() * 70;
-      const w = 12 + rand() * 16, d = 12 + rand() * 16;
       const y = Math.min(this._groundY(near, x, z), near.sm.p.y) - 4;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 0.6 - 0.3);
       m4.compose(new THREE.Vector3(x, y + hgt / 2, z), q, sc.set(w, hgt, d));
-      const ci = Math.min(BCN - 1, Math.floor(si / track.samples.length * BCN));
+      const ci = Math.min(BCN - 1, Math.floor(s.s / track.length * BCN));
       const c = bchunks[ci];
       c.inst.setMatrixAt(c.n++, m4);
       c.pos.push(x, z);
@@ -4071,6 +4189,112 @@ class World {
       for (let k = 0; k < c.pos.length; k += 2) rr = Math.max(rr, Math.hypot(c.pos[k] - cx, c.pos[k + 1] - cz));
       this.envChunks.push({ objs: [c.inst], center: new THREE.Vector3(cx, 0, cz), r: rr + 80, rMax: 260, visible: true });
     }
+  }
+
+  /* 环城高速动态建筑池：600 栋围绕玩家滑动，前方密集（间隔≤5m），不在窗口范围即删除补到前方。
+     建两个 InstancedMesh（建筑 + 顶角红灯），每帧 updateBuildings 按玩家弧长重新布局。 */
+  _buildHwyBuildings(rand) {
+    const th = this.theme;
+    if (TEX.building) TEX.building.dispose();
+    TEX.building = makeBuildingTexture(th);
+    const N = 600;
+    // 黑色楼体 + 白光亮窗落地窗幕墙（emissiveMap 复用纹理，仅亮窗格发光）
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshStandardMaterial({
+      map: TEX.building, roughness: 0.55, metalness: 0.25,
+      emissive: 0xffffff, emissiveMap: TEX.building, emissiveIntensity: 1.5,
+    });
+    const bInst = new THREE.InstancedMesh(geo, mat, N);
+    bInst.frustumCulled = false;
+    bInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(bInst);
+    // 顶角红灯（>65m 高楼四角）
+    const redGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34);
+    const redMat = new THREE.MeshBasicMaterial({ color: 0xff3a2a });
+    redMat.toneMapped = false;
+    const rInst = new THREE.InstancedMesh(redGeo, redMat, N * 4);
+    rInst.frustumCulled = false;
+    rInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(rInst);
+    // 槽位随机属性 + 固定弧长 s（沿赛道铺满，不随玩家滑动，保证车动建筑不动）
+    const length = this.track.length;
+    const slots = [];
+    for (let i = 0; i < N; i++) {
+      const hgt = 50 + rand() * 50;
+      const w = 10 + rand() * 14, d = 10 + rand() * 14;
+      const side = i % 2 === 0 ? 1 : -1;
+      slots.push({
+        w, hgt, d, side,
+        s: ((i + (rand() * 0.6 - 0.3)) / N) * length,   // 固定弧长，均匀铺满环 + 轻微偏移
+        off: this.track.halfW + 1.6 + w / 2 + 4.6,
+        fwd: rand() < 0.9 ? 8 + rand() * 12 : 0,
+        yaw: Math.atan2(1, 0),   // 占位，每帧按采样点法线算
+        yRot: rand() * 0.4 - 0.2,
+        red: hgt > 65,
+      });
+    }
+    this.buildSys = { N, slots, bInst, rInst, redGeo, redMat, last: -1 };
+    this.disposables.push(geo, mat, redGeo, redMat);
+  }
+
+  // 每帧按玩家位置显示/隐藏建筑池：600 栋固定铺满赛道（不随玩家滑动），玩家前方 1300m / 后方 250m
+  // 窗口内显示，窗口外隐藏（矩阵缩为 0）——车动建筑不动
+  updateBuildings(px, pz) {
+    const bs = this.buildSys;
+    if (!bs) return;
+    const track = this.track, length = track.length, total = track.total;
+    const near = track.nearest(px, pz, this._bHint);
+    this._bHint = near.idx;
+    const sP = near.sm.s;
+    const D_FRONT = 1300, D_BACK = 250;
+    const m4 = this._bM4 || (this._bM4 = new THREE.Matrix4());
+    const q = this._bQ || (this._bQ = new THREE.Quaternion());
+    const sc = this._bSc || (this._bSc = new THREE.Vector3());
+    const pv = this._bPv || (this._bPv = new THREE.Vector3());
+    const slots = bs.slots, N = bs.N;
+    let ri = 0;
+    for (let i = 0; i < N; i++) {
+      const st = slots[i];
+      // 固定弧长 → 相对玩家弧向距离，归一化到 [-length/2, length/2]
+      let da = st.s - sP;
+      if (da > length / 2) da -= length;
+      else if (da < -length / 2) da += length;
+      const inWin = da >= -D_BACK && da <= D_FRONT;
+      if (!inWin) {
+        // 窗口外：隐藏（矩阵缩为 0），红灯不填
+        pv.set(st._x || 0, -500, st._z || 0);
+        m4.compose(pv, q, sc.set(0, 0, 0));
+        bs.bInst.setMatrixAt(i, m4);
+        continue;
+      }
+      const si = (st.s / length * total) | 0;
+      const sm = track.sampleAt(si);
+      const sgn = st.side;
+      const x = sm.p.x + sm.n.x * st.off * sgn + sm.t.x * st.fwd;
+      const z = sm.p.z + sm.n.z * st.off * sgn + sm.t.z * st.fwd;
+      st._x = x; st._z = z;
+      const gy = sm.p.baseY != null ? sm.p.baseY : sm.p.y;
+      const y = Math.min(gy, gy) - 4;
+      const yaw = Math.atan2(sm.n.x, sm.n.z) + st.yRot;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      m4.compose(new THREE.Vector3(x, y + st.hgt / 2, z), q, sc.set(st.w, st.hgt, st.d));
+      bs.bInst.setMatrixAt(i, m4);
+      // 顶角红灯（>65m 楼四角）
+      if (st.red) {
+        const topY = y + st.hgt + 0.22;
+        const hw2 = st.w / 2, hd2 = st.d / 2;
+        const ca = Math.cos(yaw), sa = Math.sin(yaw);
+        for (const [lx, lz] of [[-hw2, -hd2], [hw2, -hd2], [-hw2, hd2], [hw2, hd2]]) {
+          pv.set(x + lx * ca - lz * sa, topY, z + lx * sa + lz * ca);
+          m4.compose(pv, q, sc.set(1, 1, 1));
+          bs.rInst.setMatrixAt(ri++, m4);
+        }
+      }
+    }
+    bs.bInst.count = N;
+    bs.bInst.instanceMatrix.needsUpdate = true;
+    bs.rInst.count = ri;
+    bs.rInst.instanceMatrix.needsUpdate = true;
   }
 
   _buildMountains(rand) {
@@ -4113,11 +4337,310 @@ class World {
     this.scene.add(m);
   }
 
+  /* 两张新赛道图的专属场景（2026-12-31）：环城高速=高架霓虹；郊区大道=黄昏郊野
+     全部用轻量 InstancedMesh 沿赛道分块 + 注册进 envChunks 统一剔除，避免 15km 长环拖帧。
+     中央隔离带做成很矮可压过的路缘石（视觉双向分隔，不建实体墙，不动物理手感）。 */
+  _buildTrackTheme(rand) {
+    const th = this.theme, track = this.track, S = track.samples, N = S.length;
+    const hwy = th === THEMES.hwy, sub = th === THEMES.suburb;
+    if (!hwy && !sub) return;
+    const hw = track.halfW;
+    // 通用：沿赛道等间距取点，按弧长分桶（每块一个 InstancedMesh），块中心/半径算包围球
+    const CH = 8;
+    const chunkOf = s => Math.min(CH - 1, Math.floor(s.s / track.length * CH));
+    const makeChunkSet = (items, getMatrix, finalize) => {
+      const sets = [];
+      for (let i = 0; i < CH; i++) {
+        sets.push({ list: [], geo: null, mat: null });
+      }
+      for (const it of items) { const c = sets[chunkOf(it.s)]; c.list.push(it); }
+      let any = false;
+      for (const c of sets) {
+        if (!c.list.length) continue;
+        any = true;
+        const inst = getMatrix(c);
+        c.inst = inst;
+        let cx = 0, cz = 0;
+        for (const it of c.list) { cx += it.x; cz += it.z; }
+        cx /= c.list.length; cz /= c.list.length;
+        let rr = 0;
+        for (const it of c.list) rr = Math.max(rr, Math.hypot(it.x - cx, it.z - cz));
+        finalize(c, inst);
+        this.envChunks.push({ objs: [inst], center: new THREE.Vector3(cx, 0, cz), r: rr + 60, rMax: hwy ? 240 : 190, visible: true });
+      }
+      return any;
+    };
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pv = new THREE.Vector3();
+    const groundY = (s, x, z) => groundHeight(track.nearestCoarse(x, z), x, z, track.level.seed);
+
+    // ---- 环城高速：中央隔离带矮墩 + 高架桥墩 + 龙门架/路牌 ----
+    if (hwy) {
+      // 中央隔离带：沿中心线每 12m 一块矮混凝土墩，高 0.16m 可压过
+      const midGeo = new THREE.BoxGeometry(0.7, 0.16, 1.2);
+      const midMat = new THREE.MeshStandardMaterial({ color: 0x3a3f48, roughness: 0.9, metalness: 0.1 });
+      const mids = [];
+      const midStep = 12, midN = Math.max(2, Math.floor(track.length / midStep));
+      for (let i = 0; i < midN; i++) {
+        const s = S[Math.floor(i / midN * N)];
+        mids.push({ s, x: s.p.x, z: s.p.z });
+      }
+      if (makeChunkSet(mids, c => new THREE.InstancedMesh(midGeo, midMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.s.p.y + 0.02, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(it.s.t.x, it.s.t.z));
+          sc.set(1, 1, 1);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      })) this.disposables.push(midGeo, midMat);
+
+      // 龙门架 + 路牌：每 300m 一座，钢构（立柱+横梁）与指示牌各一块 InstancedMesh，同位置同旋转分材质
+      const spanW = hw * 2 + 8;
+      const gstep = 300, gN = Math.max(2, Math.floor(track.length / gstep));
+      const gpos = [];
+      for (let i = 0; i < gN; i++) {
+        const s = S[Math.floor(i / gN * N)];
+        gpos.push({ s, x: s.p.x, z: s.p.z, y: s.p.y });
+      }
+      const gSteelGeo = (() => {
+        const g = new THREE.BufferGeometry();
+        const parts = [];
+        const push = geo => { geo.toNonIndexed ? (() => { const ng = geo.index ? geo.toNonIndexed() : geo; const p = ng.attributes.position; for (let i = 0; i < p.count; i++) parts.push(p.getX(i), p.getY(i), p.getZ(i)); })() : 0; geo.dispose(); };
+        const p1 = new THREE.BoxGeometry(0.3, 5.2, 0.3); p1.translate(-spanW / 2, 2.6, 0);
+        const p2 = new THREE.BoxGeometry(0.3, 5.2, 0.3); p2.translate(spanW / 2, 2.6, 0);
+        const top = new THREE.BoxGeometry(spanW + 0.3, 0.4, 0.4); top.translate(0, 5.2, 0);
+        push(p1); push(p2); push(top);
+        g.setAttribute('position', new THREE.Float32BufferAttribute(parts, 3));
+        g.computeVertexNormals();
+        return g;
+      })();
+      const gBoardGeo = new THREE.BoxGeometry(spanW * 0.72, 0.9, 0.18);
+      gBoardGeo.translate(0, 4.6, 0);
+      const gSteelMat = new THREE.MeshStandardMaterial({ color: 0x8a919c, roughness: 0.6, metalness: 0.5 });
+      const gBoardMat = new THREE.MeshStandardMaterial({ color: 0x1a5a3a, roughness: 0.7, metalness: 0.1, emissive: th.night ? 0x0f4a2c : 0x000000, emissiveIntensity: th.night ? 0.5 : 0 });
+      const placeGantry = geo => makeChunkSet(gpos, c => new THREE.InstancedMesh(geo, geo === gSteelGeo ? gSteelMat : gBoardMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(it.s.t.x, it.s.t.z));
+          sc.set(1, 1, 1);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      placeGantry(gSteelGeo); placeGantry(gBoardGeo);
+      this.disposables.push(gSteelGeo, gBoardGeo, gSteelMat, gBoardMat);
+    }
+
+    // ---- 郊区大道：行道树 + 农田色带 + 村舍 + 围栏 + 公交站 + 电线杆 ----
+    if (sub) {
+      // 行道树：沿赛道两侧路肩外规律排，复用 TreeSystem 树干/树冠模板
+      const trunks = [], crowns = [];
+      const treeStep = 18, tN = Math.max(2, Math.floor(track.length / treeStep));
+      const treeIdx = (rand() * this.trees.trunkTmpl.length) | 0;
+      const treeCanopyIdx = (rand() * this.trees.canopyTmpl.length) | 0;
+      const tips = this.trees.trunkTips[treeIdx];
+      const anchors = tips.filter(tp => Math.hypot(tp.x, tp.z) > 0.4);
+      const anchor = anchors.length ? anchors[0] : tips[tips.length - 1];
+      for (let i = 0; i < tN; i++) {
+        const s = S[Math.floor(i / tN * N)];
+        for (const side of [1, -1]) {
+          const x = s.p.x + s.n.x * (hw + 5) * side, z = s.p.z + s.n.z * (hw + 5) * side;
+          const gy = groundY(s, x, z);
+          const scl = 0.8 + rand() * 0.4;
+          trunks.push({ s, x, z, y: gy, yRot: rand() * TAU, scl });
+          crowns.push({ s, x: x + anchor.x * scl, y: gy + anchor.y * scl * 1.02, z: z + anchor.z * scl, yRot: rand() * TAU, sx: scl * 1.1, sy: scl * 1.0, sz: scl * 1.1 });
+        }
+      }
+      const placeTrees = makeChunkSet(trunks, c => new THREE.InstancedMesh(this.trees.trunkTmpl[treeIdx], this.trees.trunkMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yRot);
+          sc.set(it.scl, it.scl * (0.9 + rand() * 0.4), it.scl);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      const placeCanopy = makeChunkSet(crowns, c => new THREE.InstancedMesh(this.trees.canopyTmpl[treeCanopyIdx], this.trees.canopyMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yRot);
+          sc.set(it.sx, it.sy, it.sz);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      // 只 push 本方法自建的 geo/mat；trunk/canopy 模板和材质归 this.trees 管
+      if (placeTrees || placeCanopy) { /* 无独立资源需释放 */ }
+
+      // 农田色带：沿赛道两侧 40~110m 处铺若干淡色矩形（不实例，独立薄片，远而少）
+      const farmMat = new THREE.MeshStandardMaterial({ color: 0x8a7a3c, roughness: 1, metalness: 0 });
+      const farmGeo = new THREE.PlaneGeometry(60, 40);
+      farmGeo.rotateX(-Math.PI / 2);
+      const farmN = 14;
+      for (let i = 0; i < farmN; i++) {
+        const s = S[Math.floor(rand() * N)];
+        const side = rand() < 0.5 ? 1 : -1;
+        const off = hw + 55 + rand() * 80;
+        const x = s.p.x + s.n.x * off * side, z = s.p.z + s.n.z * off * side;
+        const gy = groundY(s, x, z);
+        const fm = new THREE.Mesh(farmGeo, farmMat);
+        fm.position.set(x, gy + 0.05, z);
+        fm.rotation.y = rand() * TAU;
+        fm.receiveShadow = true;
+        this.scene.add(fm);
+        this.disposables.push(fm);
+      }
+
+      // 村舍：白墙红坡顶低矮小屋，沿赛道 30~80m 散布
+      const houseGeo = new THREE.BoxGeometry(1, 1, 1);
+      const roofGeo = new THREE.BoxGeometry(1.24, 0.5, 1.0);
+      roofGeo.translate(0, 0.82, 0);
+      roofGeo.rotateX(Math.PI / 2);
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d2, roughness: 0.92, metalness: 0 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0xa8482c, roughness: 0.85, metalness: 0 });
+      const houses = [];
+      const houseN = Math.max(4, Math.round(track.length / 60));
+      for (let i = 0; i < houseN; i++) {
+        const s = S[Math.floor(rand() * N)];
+        const side = rand() < 0.5 ? 1 : -1;
+        const off = hw + 30 + rand() * 50;
+        const x = s.p.x + s.n.x * off * side, z = s.p.z + s.n.z * off * side;
+        const gy = groundY(s, x, z);
+        const w = 4 + rand() * 4, d = 3 + rand() * 3, h = 2.6 + rand() * 1.2;
+        houses.push({ s, x, z, y: gy, yRot: rand() * TAU, w, h, d });
+      }
+      const placeWalls = makeChunkSet(houses, c => new THREE.InstancedMesh(houseGeo, wallMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y + it.h / 2, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yRot);
+          sc.set(it.w, it.h, it.d);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      const placeRoofs = makeChunkSet(houses, c => new THREE.InstancedMesh(roofGeo, roofMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y + it.h / 2, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yRot);
+          sc.set(it.w, 1, it.d);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      if (placeWalls || placeRoofs) this.disposables.push(houseGeo, roofGeo, wallMat, roofMat);
+
+      // 电线杆 + 公交站：木杆+横担 / 站亭顶棚，沿路边间隔摆
+      const poleGeo = new THREE.CylinderGeometry(0.10, 0.16, 6.2, 5);
+      poleGeo.translate(0, 3.1, 0);
+      const crossGeo = new THREE.BoxGeometry(2.2, 0.08, 0.08);
+      crossGeo.translate(0, 5.6, 0);
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x6a5a40, roughness: 0.9, metalness: 0 });
+      const poles = [];
+      const poleStep = 30, pN = Math.max(2, Math.floor(track.length / poleStep));
+      for (let i = 0; i < pN; i++) {
+        const s = S[Math.floor(i / pN * N)];
+        for (const side of [1, -1]) {
+          const x = s.p.x + s.n.x * (hw + 3) * side, z = s.p.z + s.n.z * (hw + 3) * side;
+          poles.push({ s, x, z, y: groundY(s, x, z), yRot: Math.atan2(s.t.x, s.t.z) });
+        }
+      }
+      const placePoles = makeChunkSet(poles, c => new THREE.InstancedMesh(poleGeo, poleMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yRot);
+          sc.set(1, 1, 1);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      const placeCross = makeChunkSet(poles, c => new THREE.InstancedMesh(crossGeo, poleMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yRot);
+          sc.set(1, 1, 1);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      if (placePoles || placeCross) this.disposables.push(poleGeo, crossGeo, poleMat);
+
+      // 公交站：路侧候车亭（顶棚 + 立柱 + 站牌），单套几何合并
+      const busGeo = (() => {
+        const parts = [];
+        const ng = g => { const x = g.index ? g.toNonIndexed() : g; const p = x.attributes.position; for (let i = 0; i < p.count; i++) parts.push(p.getX(i), p.getY(i), p.getZ(i)); g.dispose(); };
+        const a = new THREE.BoxGeometry(2.6, 0.08, 1.4); a.translate(0, 2.4, 0); ng(a);
+        const b = new THREE.BoxGeometry(0.10, 2.4, 0.10); b.translate(-1.15, 1.2, 0.6); ng(b);
+        const c = new THREE.BoxGeometry(0.10, 2.4, 0.10); c.translate(1.15, 1.2, 0.6); ng(c);
+        const d = new THREE.BoxGeometry(1.4, 0.7, 0.10); d.translate(0, 1.5, -0.55); ng(d);
+        const gg = new THREE.BufferGeometry();
+        gg.setAttribute('position', new THREE.Float32BufferAttribute(parts, 3));
+        gg.computeVertexNormals();
+        return gg;
+      })();
+      const busMat = new THREE.MeshStandardMaterial({ color: 0x4a7a9a, roughness: 0.7, metalness: 0.2 });
+      const stops = [];
+      const stopStep = 300, stopN = Math.max(2, Math.floor(track.length / stopStep));
+      for (let i = 0; i < stopN; i++) {
+        const s = S[Math.floor(i / stopN * N)];
+        const side = i % 2 === 0 ? 1 : -1;
+        const x = s.p.x + s.n.x * (hw + 3.4) * side, z = s.p.z + s.n.z * (hw + 3.4) * side;
+        stops.push({ s, x, z, y: groundY(s, x, z), yRot: Math.atan2(s.t.x, s.t.z) + (side > 0 ? Math.PI / 2 : -Math.PI / 2) });
+      }
+      const placeStops = makeChunkSet(stops, c => new THREE.InstancedMesh(busGeo, busMat, c.list.length), (c, inst) => {
+        for (let i = 0; i < c.list.length; i++) {
+          const it = c.list[i];
+          pv.set(it.x, it.y, it.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yRot);
+          sc.set(1, 1, 1);
+          m4.compose(pv, q, sc);
+          inst.setMatrixAt(i, m4);
+        }
+        inst.count = c.list.length; inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = false;
+        this.scene.add(inst);
+      });
+      if (placeStops) this.disposables.push(busGeo, busMat);
+    }
+  }
+
   dispose() {
     this.dead = true;
     const keep = new Set([TEX.road, TEX.glow, TEX.shadow, TEX.building,
       TEX.ground.map, TEX.ground.normal, TEX.ground.rough,
       TEX.barrier.map, TEX.barrier.normal, TEX.barrier.rough, TEX.barrier.ao,
+      TEX.barrierConcrete.map, TEX.barrierConcrete.normal, TEX.barrierConcrete.rough,
       TEX.barkMap, TEX.barkNormal]);
     this.scene.traverse(o => {
       if (o.geometry) o.geometry.dispose();
