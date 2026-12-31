@@ -2592,8 +2592,9 @@ const Game = {
       this.els.nos.classList.toggle('low', p.nos < 0.25);
     }
     if (this.frame % 4 === 0) {
-      const lapShown = this.funMode ? clamp(Math.max(p.lap, 1), 1, this.level.laps)
-        : clamp(p.lap + 1, 1, this.level.laps);
+      // 所有模式统一：p.lap=0 发车前显示第 1 圈，冲线（发车越起跑线 p.lap=1）仍是第 1 圈；
+      // 跑完一圈才递增——之前赛事/联机用 p.lap+1 导致起跑冲线跳到 2
+      const lapShown = clamp(Math.max(p.lap, 1), 1, this.level.laps);
       this.els.lap.textContent = `${lapShown}/${this.level.laps}`;
       this.els.pos.textContent = `${this.pos}/${this.all.length}`;
     }
@@ -6300,9 +6301,12 @@ const LAN_MAPS = [
   { id: 'lan-hill', name: '雾岭盘山', sub: '山道 · 弯多坡陡', type: 'mountain', theme: 'dawn',
     laps: 2, rivals: 0, diff: 1, seed: 131, rx: 520, rz: 450, wob: 0.34, hill: 20, width: 13,
     pts: 30, harm: [4, 7, 11], noBuild: true, reward: 0, lan: true },
-  { id: 'lan-hwy', name: '极昼长直', sub: '高速 · 长直线', type: 'highway', theme: 'coast',
-    laps: 3, rivals: 0, diff: 1, seed: 151, rx: 900, rz: 250, wob: 0.05, hill: 3.2, width: 20,
+  { id: 'lan-ring', name: '环城高速', sub: '高架霓虹 · 最强对手', type: 'highway', theme: 'hwy',
+    laps: 1, rivals: 0, diff: 1, seed: 413, rx: 2600, rz: 2150, wob: 0.08, hill: 0.8, width: 22,
     pts: 16, harm: [3, 5, 7], reward: 0, lan: true },
+  { id: 'lan-suburb', name: '郊区大道', sub: '黄昏郊野 · 最强对手', type: 'mountain', theme: 'suburb',
+    laps: 2, rivals: 0, diff: 1, seed: 421, rx: 880, rz: 700, wob: 0.05, hill: 1.2, width: 18,
+    pts: 14, harm: [3, 5, 7], reward: 0, lan: true },
   { id: 'lan-city', name: '霓虹长街', sub: '城市 · 弯直均衡', type: 'city', theme: 'city',
     laps: 2, rivals: 0, diff: 1, seed: 171, rx: 680, rz: 520, wob: 0.18, hill: 9, width: 16,
     pts: 20, harm: [3, 6, 9], reward: 0, lan: true },
